@@ -1,0 +1,53 @@
+# Offline / air-gapped deploy overlay.
+#
+# Same images, Dockerfiles and entrypoint as infra/docker-compose.prod.yml —
+# the ONLY difference is the image source: these are built locally and carried
+# in as a tarball, instead of pulled from GHCR (an air-gapped box has no
+# registry access). Lives at the repo root, not infra/, because it builds and
+# therefore needs ./backend and ./frontend as build contexts.
+#
+# Workflow:
+#   ONLINE box (has internet):
+#     docker compose -f docker-compose.offline.yml build
+#     docker save geo-portal-backend:offline geo-portal-frontend:offline | gzip > geo-portal-offline.tar.gz
+#   carry geo-portal-offline.tar.gz + docker-compose.offline.yml + .env over, then
+#   OFFLINE box:
+#     docker load -i geo-portal-offline.tar.gz
+#     docker compose -f docker-compose.offline.yml up -d --no-build --pull never
+#
+# .env lives beside this file (copy from infra/.env.example). Postgres runs
+# natively on the host and is reached over host.docker.internal; set
+# PORTAL_DB_HOST / KB_DB_HOST / LAKE_S3_ENDPOINT accordingly. The Map reads
+# GeoParquet from the lake object store (RustFS) via DuckDB, so LAKE_S3_* must
+# point at the RustFS endpoint for the Map page to work.
+name: geo-portal
+
+services:
+  backend:
+    build:
+      context: ./backend          # backend/Dockerfile: ASGI (gunicorn+uvicorn),
+    image: geo-portal-backend:offline   # collectstatic + migrate via entrypoint.sh
+    restart: unless-stopped
+    env_file: .env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # reach host Postgres / RustFS
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8000/api/health/"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  frontend:
+    build:
+      context: ./frontend
+      target: production          # frontend/Dockerfile final stage: nginx + the
+    image: geo-portal-frontend:offline   # load-bearing .mjs mime fix for MapLibre
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-8080}:80"
