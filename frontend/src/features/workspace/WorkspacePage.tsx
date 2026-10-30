@@ -76,12 +76,22 @@ const MODE_LABEL: Record<Mode, string> = {
   semantic: 'Semantic',
 }
 
+/**
+ * Where the basemap's raster tiles come from.
+ *
+ * Online this is OpenStreetMap's public tile server. An air-gapped box cannot
+ * reach it, so the offline build sets `VITE_BASEMAP_TILES` to the tile server
+ * the portal ships with (behind `/tiles/`, see docker-compose.offline.yml).
+ */
+const BASEMAP_TILES =
+  import.meta.env.VITE_BASEMAP_TILES || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
+
 const OSM: StyleSpecification = {
   version: 8,
   sources: {
     osm: {
       type: 'raster',
-      tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+      tiles: [BASEMAP_TILES],
       tileSize: 256,
       attribution: '© OpenStreetMap contributors',
     },

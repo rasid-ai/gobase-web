@@ -10,7 +10,9 @@
 #   ONLINE box (has internet):
 #     docker compose -f docker-compose.offline.yml build
 #     docker save geo-portal-backend:offline geo-portal-frontend:offline | gzip > geo-portal-offline.tar.gz
-#   carry geo-portal-offline.tar.gz + docker-compose.offline.yml + nginx.offline.conf + .env, then
+#     docker save maptiler/tileserver-gl:v5.7.0 | gzip > tileserver-gl.tar.gz
+#   carry both tarballs + docker-compose.offline.yml + nginx.offline.conf + .env
+#   + tiles/mena.mbtiles, then
 #   OFFLINE box:
 #     docker load -i geo-portal-offline.tar.gz
 #     docker compose -f docker-compose.offline.yml up -d --no-build --pull never
@@ -44,11 +46,17 @@ services:
     build:
       context: ./frontend
       target: production          # frontend/Dockerfile final stage: nginx + the
+      args:
+        # Basemap tiles come from the tileserver service below (proxied by
+        # nginx.offline.conf), not tile.openstreetmap.org.
+        VITE_BASEMAP_TILES: /tiles/styles/basic-preview/{z}/{x}/{y}.png
     image: geo-portal-frontend:offline   # load-bearing .mjs mime fix for MapLibre
     restart: unless-stopped
     depends_on:
       backend:
         condition: service_healthy
+      tileserver:
+        condition: service_started   # nginx exits if it cannot resolve tileserver
     ports:
       - "127.0.0.1:${FRONTEND_PORT:-8080}:80"
     volumes:
@@ -56,3 +64,14 @@ services:
       # /admin and /django-static to the backend. This config adds those proxy
       # blocks; mounting it fixes an already-built image without a rebuild.
       - ./nginx.offline.conf:/etc/nginx/conf.d/default.conf:ro
+
+  # Basemap tile server. Renders PNG tiles from tiles/mena.mbtiles (built with
+  # Planetiler, see gobase-handoff/OFFLINE_BASEMAP_GUIDE.md). The tile file is
+  # mounted, not baked in: swap the file and restart this service to update
+  # the map. Not published on a host port — reached only through the frontend.
+  tileserver:
+    image: maptiler/tileserver-gl:v5.7.0
+    restart: unless-stopped
+    command: ["--file", "/data/mena.mbtiles"]
+    volumes:
+      - ./tiles:/data:ro
