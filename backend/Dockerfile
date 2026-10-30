@@ -42,6 +42,13 @@ RUN useradd --create-home --uid 1001 portal \
     && chown -R portal:portal /app
 USER portal
 
+# DuckDB extensions baked in, as the runtime user (they install under
+# ~/.duckdb). apps/map/lake.py runs INSTALL on every connection; with the
+# files already here that is a no-op, without them it downloads from
+# extensions.duckdb.org — which an air-gapped box cannot reach, so the map
+# could list layers but never draw them.
+RUN python -c "import duckdb; c = duckdb.connect(); [c.execute(f'INSTALL {e}') for e in ('httpfs', 'spatial', 'aws')]"
+
 EXPOSE 8000
 
 ENTRYPOINT ["./entrypoint.sh"]
