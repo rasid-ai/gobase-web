@@ -1,5 +1,6 @@
 import type { ActiveLayer } from './layers'
 import { useLayers } from './layers'
+import { layerColors, useMapTokens } from './mapTokens'
 import { useAssetFeatures } from './useAssetFeatures'
 
 const MICRO = 'font-mono text-[11px] uppercase tracking-[0.06em] text-muted-foreground'
@@ -13,6 +14,9 @@ const MICRO = 'font-mono text-[11px] uppercase tracking-[0.06em] text-muted-fore
  */
 export function LayersPanel() {
   const { layers, toggle, remove, clear } = useLayers()
+  const tokens = useMapTokens()
+  // The same rule the map uses, so the dot matches the layer's colour on it.
+  const colors = layerColors(layers.map((layer) => layer.id), tokens.layers)
 
   if (layers.length === 0) return null
 
@@ -37,6 +41,7 @@ export function LayersPanel() {
           <LayerRow
             key={layer.id}
             layer={layer}
+            color={colors.get(layer.id) ?? tokens.result}
             onToggle={() => toggle(layer.id)}
             onRemove={() => remove(layer.id)}
           />
@@ -55,10 +60,13 @@ export function LayersPanel() {
  */
 function LayerRow({
   layer,
+  color,
   onToggle,
   onRemove,
 }: {
   layer: ActiveLayer
+  /** The layer's colour on the map, already resolved from a token. */
+  color: string
   onToggle: () => void
   onRemove: () => void
 }) {
@@ -72,6 +80,11 @@ function LayerRow({
         onChange={onToggle}
         aria-label={`Show ${layer.label}`}
         className="accent-map-result"
+      />
+      <span
+        aria-hidden
+        className="size-2.5 shrink-0 rounded-full"
+        style={{ backgroundColor: color }}
       />
       <span className="flex-1 truncate text-sm" title={layer.label}>
         {layer.label}

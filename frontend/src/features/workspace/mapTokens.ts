@@ -13,6 +13,8 @@ export type MapTokens = {
   result: string
   footprint: string
   selection: string
+  /** The drawn-layer palette, `--map-layer-1` to `--map-layer-N`. */
+  layers: string[]
 }
 
 const TOKENS = {
@@ -20,6 +22,9 @@ const TOKENS = {
   footprint: '--map-footprint',
   selection: '--map-selection',
 } as const
+
+/** How many `--map-layer-*` tokens tokens.css defines. */
+const LAYER_PALETTE_SIZE = 8
 
 /**
  * Normalise any CSS colour to something MapLibre's parser accepts.
@@ -66,7 +71,31 @@ function read(): MapTokens {
     result: of(TOKENS.result),
     footprint: of(TOKENS.footprint),
     selection: of(TOKENS.selection),
+    layers: Array.from({ length: LAYER_PALETTE_SIZE }, (_, i) => of(`--map-layer-${i + 1}`)),
   }
+}
+
+/**
+ * One palette colour per drawn layer.
+ *
+ * A layer's first choice comes from its asset id, so the same layer keeps
+ * its colour across reloads. If an earlier layer already holds that colour,
+ * it takes the next free one, so no two layers on the map share a colour
+ * until there are more layers than colours.
+ */
+export function layerColors(assetIds: string[], palette: string[]): Map<string, string> {
+  const colors = new Map<string, string>()
+  if (palette.length === 0) return colors
+  const taken = new Set<number>()
+  for (const id of assetIds) {
+    let slot = [...id].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 0) % palette.length
+    for (let tries = 0; taken.has(slot) && tries < palette.length; tries++) {
+      slot = (slot + 1) % palette.length
+    }
+    if (taken.size < palette.length) taken.add(slot)
+    colors.set(id, palette[slot])
+  }
+  return colors
 }
 
 /** The current token colours, re-read whenever the theme changes. */

@@ -37,7 +37,7 @@ import {
   useLayers,
 } from './layers'
 import { layerId } from './layerId'
-import { useMapTokens } from './mapTokens'
+import { layerColors, useMapTokens } from './mapTokens'
 import { PIN_IMAGE, PIN_PIXEL_RATIO, pinImage } from './pin'
 import { useAssetFeatures } from './useAssetFeatures'
 import { viewportOf, windowFor } from './view'
@@ -159,6 +159,7 @@ function MapWorkspace() {
   const tokens = useMapTokens()
   const toast = useToast()
   const { layers, add, remove, setView, drawnArea, setDrawnArea } = useLayers()
+  const colors = layerColors(layers.map((layer) => layer.id), tokens.layers)
   const map = useRef<MapRef | null>(null)
 
   /**
@@ -522,7 +523,11 @@ function MapWorkspace() {
           ) : null}
 
           {layers.map((layer) => (
-            <DrawnLayer key={layer.id} layer={layer} color={tokens.result} />
+            <DrawnLayer
+              key={layer.id}
+              layer={layer}
+              color={colors.get(layer.id) ?? tokens.result}
+            />
           ))}
 
           {/*
