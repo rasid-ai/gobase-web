@@ -22,6 +22,16 @@
 # PORTAL_DB_HOST / KB_DB_HOST / LAKE_S3_ENDPOINT accordingly. The Map reads
 # GeoParquet from the lake object store (RustFS) via DuckDB, so LAKE_S3_* must
 # point at the RustFS endpoint for the Map page to work.
+#
+# Offline values the newer features need (each feature answers 503 and the
+# rest keeps working while its URL is blank):
+#   LAKE_S3_URL_STYLE=path   rasterio and lancedb default to vhost, which
+#                            RustFS at host:port does not serve
+#   GODOC_URL                GoDoc serve-rag on this box (semantic search,
+#                            deep search), e.g. http://host.docker.internal:8003
+#   AGENT_URL, AGENT_SERVICE_TOKEN
+#                            the Ask agent on this box, in its offline mode
+#   ESRI_*                   leave blank: place search needs the internet
 name: geo-portal
 
 services:
