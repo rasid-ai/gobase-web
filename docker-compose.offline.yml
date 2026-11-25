@@ -31,7 +31,12 @@
 #                            deep search), e.g. http://host.docker.internal:8003
 #   AGENT_URL, AGENT_SERVICE_TOKEN
 #                            the Ask agent on this box, in its offline mode
-#   ESRI_*                   leave blank: place search needs the internet
+#   ESRI_*                   leave blank: Esri needs the internet
+#   PLACEHOLDER_URL          the offline place search (Pelias Placeholder on the
+#                            same Docker network), e.g. http://geocoder:3000
+#   DJANGO_ALLOWED_HOSTS     add `backend` when the Ask agent calls the backend
+#                            by its Docker name (http://backend:8000), or every
+#                            agent call is a 400
 name: geo-portal
 
 services:
