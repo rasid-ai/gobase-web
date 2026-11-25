@@ -233,6 +233,9 @@ ESRI_API_KEY = env("ESRI_API_KEY", "")
 ESRI_TIMEOUT_SECONDS = float(env("ESRI_TIMEOUT_SECONDS", "5"))
 # How many candidates one search may offer. The dropdown shows all of them.
 ESRI_MAX_CANDIDATES = int(env("ESRI_MAX_CANDIDATES", "5"))
+# The offline geocoder (apps/places/placeholder.py): Pelias Placeholder on this
+# machine, e.g. http://geocoder:3000. Used only while ESRI_API_KEY is blank.
+PLACEHOLDER_URL = env("PLACEHOLDER_URL", "")
 
 # GoDoc's RAG server — the data platform's document service, which embeds the
 # map's Semantic question with the same model that embedded the catalog's
