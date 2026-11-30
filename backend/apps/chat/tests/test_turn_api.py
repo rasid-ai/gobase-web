@@ -80,13 +80,21 @@ def test_a_bad_token_is_401(db, fake_agent):
     assert response.status_code == 401
 
 
-def test_an_api_key_may_not_ask(user, fake_agent):
-    # Keys only read (docs/adr/021), and asking is a POST: 403, as on every view.
+def test_an_api_key_may_ask(user, fake_agent):
+    # The one write a key is allowed (docs/adr/033): the add-in's chat.
     _, raw = ApiKey.issue(user, "a desktop client")
 
     response, _ = ask(f"Api-Key {raw}", QUESTION)
 
-    assert response.status_code == 403
+    assert response.status_code == 200
+    assert len(fake_agent.requests) == 1
+    assert f"/users/{user.pk}/" in str(fake_agent.requests[0].url)
+
+
+def test_a_bad_api_key_may_not_ask(db, fake_agent):
+    response, _ = ask("Api-Key gbk_000000000000_nope", QUESTION)
+
+    assert response.status_code == 401
     assert fake_agent.requests == []
 
 

@@ -145,3 +145,18 @@ def test_deleting_what_is_not_there_is_404(as_viewer, fake_agent):
     fake_agent.answer = httpx.Response(404)
 
     assert as_viewer.delete(ONE).status_code == 404
+
+
+def test_an_api_key_may_delete_its_users_session(user, fake_agent):
+    # The add-in's history list (docs/adr/033). Still that user's sessions only.
+    from rest_framework.test import APIClient
+
+    from apps.accounts.models import ApiKey
+
+    _, raw = ApiKey.issue(user, "a desktop client")
+    fake_agent.answer = httpx.Response(204)
+    client = APIClient()
+    client.credentials(HTTP_AUTHORIZATION=f"Api-Key {raw}")
+
+    assert client.delete(ONE).status_code == 204
+    assert str(fake_agent.last.url) == f"{AGENT_URL}/v1/users/{user.pk}/sessions/{SESSION}"

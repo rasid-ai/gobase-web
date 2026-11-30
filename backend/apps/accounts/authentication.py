@@ -13,6 +13,11 @@ from rest_framework.permissions import SAFE_METHODS
 
 from .models import ApiKey
 
+# The only routes a key may write to (docs/adr/033): asking a question and
+# deleting one of the user's own chat sessions. Named by `app_name:name` from
+# urls.py, so a new route is read-only until it is added here.
+KEY_WRITABLE_ROUTES = frozenset({"chat:turns", "chat:session"})
+
 
 class ApiKeyAuthentication(BaseAuthentication):
     keyword = "Api-Key"
@@ -33,10 +38,13 @@ class ApiKeyAuthentication(BaseAuthentication):
         if key is None:
             raise exceptions.AuthenticationFailed("Invalid or revoked API key.")
 
-        # A key can read, not act. This is checked here rather than in a
-        # permission class because a view that sets its own permission_classes
-        # (the Admin-only run trigger) would skip a default one.
-        if request.method not in SAFE_METHODS:
+        # A key can read, not act, except on the chat routes. This is checked
+        # here rather than in a permission class because a view that sets its
+        # own permission_classes (the Admin-only run trigger) would skip a
+        # default one.
+        match = getattr(request, "resolver_match", None)
+        route = match.view_name if match else None
+        if request.method not in SAFE_METHODS and route not in KEY_WRITABLE_ROUTES:
             raise exceptions.PermissionDenied("API keys are read-only.")
 
         key.touch()
