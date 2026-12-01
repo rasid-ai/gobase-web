@@ -18,6 +18,10 @@ import { fetchWithSession } from '@/api/http-client'
  * `page` opens the viewer at that page, counted from 1 as the passages
  * endpoint reports it: every browser's viewer honours `#page=N` on the URL
  * (docs/adr/027, docs/adr/020).
+ *
+ * The same endpoint serves a video, a voice note or a picture under its own
+ * media type (docs/adr/034), and the tab plays or shows it. For a recording
+ * `page` is a second counted from 1, and `#t=` starts the player there.
  */
 export async function openDocumentPdf(assetId: string, page?: number): Promise<boolean> {
   const tab = window.open('', '_blank')
@@ -27,7 +31,9 @@ export async function openDocumentPdf(assetId: string, page?: number): Promise<b
     const response = await fetchWithSession(getCatalogDocumentPdfUrl(assetId), { method: 'GET' })
     if (response.status !== 200) throw new Error(`HTTP ${response.status}`)
     const blob = await response.blob()
-    tab.location.href = URL.createObjectURL(blob) + (page ? `#page=${page}` : '')
+    const recording = /^(video|audio)\//.test(blob.type)
+    const place = !page ? '' : recording ? `#t=${page - 1}` : `#page=${page}`
+    tab.location.href = URL.createObjectURL(blob) + place
     return true
   } catch {
     tab.close()

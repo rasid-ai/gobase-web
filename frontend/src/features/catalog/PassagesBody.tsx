@@ -7,6 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 
 import { ACTION, AssetCard, MICRO } from './AssetCard'
+import { formatClock, isRecording, type MediaKind, mediaKind } from './media'
 import { OpenPdf } from './OpenPdf'
 import { PagePreview } from './PagePreview'
 
@@ -87,6 +88,7 @@ export function PassagesBody({
                     name={document.name}
                     passage={passage}
                     canOpen={document.document?.pdf ?? false}
+                    kind={mediaKind(document.format)}
                   />
                 </li>
               ))}
@@ -150,9 +152,17 @@ function DocumentSkeleton() {
   )
 }
 
-/** Where a passage is: "p. 3", or "pp. 3–4" when it runs on. */
-export function formatPassagePages(passage: Passage): string | null {
+/**
+ * Where a passage is: "p. 3", or "pp. 3–4" when it runs on. In a recording,
+ * the stretch of time it covers: "0:12", or "0:12–0:40".
+ */
+export function formatPassagePages(passage: Passage, kind: MediaKind = 'pdf'): string | null {
   if (passage.page_start == null) return null
+  if (isRecording(kind)) {
+    const from = formatClock(passage.page_start - 1)
+    const to = formatClock((passage.page_end ?? passage.page_start) - 1)
+    return to === from ? from : `${from}–${to}`
+  }
   if (passage.page_end != null && passage.page_end !== passage.page_start) {
     return `pp. ${passage.page_start}–${passage.page_end}`
   }
@@ -174,17 +184,22 @@ function PassageRow({
   name,
   passage,
   canOpen,
+  kind,
 }: {
   assetId: string
   name: string
   passage: Passage
+  /** What the document is: a PDF, or a video, a voice note or a picture. */
+  kind: MediaKind
   /** Whether the catalog records the PDF, and so whether it can be opened or drawn. */
   canOpen: boolean
 }) {
   const [expanded, setExpanded] = useState(false)
   // Which of the passage's pages the preview shows; the first by default.
   const [page, setPage] = useState<number | null>(passage.pages_with_boxes[0] ?? null)
-  const where = formatPassagePages(passage)
+  const where = formatPassagePages(passage, kind)
+  // A frame of a video, or a picture, is found by what it shows: it has no words.
+  const text = passage.text || (kind === 'video' ? 'A frame of the video' : 'A picture')
   const heading = passage.heading_path.join(' › ')
   const previewing = expanded && canOpen && page !== null
   const Chevron = expanded ? ChevronUp : ChevronDown
@@ -212,9 +227,7 @@ function PassageRow({
           </span>
           <span className="flex min-w-0 flex-1 flex-col gap-1">
             {heading && <span className="text-xs text-muted-foreground">{heading}</span>}
-            <span className={cn('text-sm leading-snug', !expanded && 'line-clamp-3')}>
-              {passage.text}
-            </span>
+            <span className={cn('text-sm leading-snug', !expanded && 'line-clamp-3')}>{text}</span>
           </span>
           <Chevron aria-hidden className="absolute right-3.5 top-3 size-4 text-muted-foreground" />
         </button>
@@ -245,11 +258,23 @@ function PassageRow({
                 </div>
               ) : null}
             </div>
-            {passage.page_start != null ? (
+            {kind === 'image' ? (
               <OpenPdf
                 assetId={assetId}
+                kind={kind}
+                icon={<ArrowUpRight aria-hidden className="size-3" />}
+                className={cn(ACTION, 'inline-flex items-center gap-0.5 disabled:opacity-60')}
+              />
+            ) : passage.page_start != null ? (
+              <OpenPdf
+                assetId={assetId}
+                kind={kind}
                 page={page ?? passage.page_start}
-                label={`Open PDF at p. ${page ?? passage.page_start}`}
+                label={
+                  isRecording(kind)
+                    ? `Play from ${formatClock(passage.page_start - 1)}`
+                    : `Open PDF at p. ${page ?? passage.page_start}`
+                }
                 icon={<ArrowUpRight aria-hidden className="size-3" />}
                 className={cn(ACTION, 'inline-flex items-center gap-0.5 disabled:opacity-60')}
               />
