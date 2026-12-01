@@ -41,7 +41,7 @@ Pinned by the data platform (`gobase/tests/test_document_lance.py`):
 | `token_count` | int32 | |
 | `chunk_type` | string | text, table, list, chart, image, … |
 | `heading_path` | list<string> | the section headings above it, outermost first |
-| `page_start`, `page_end` | int32 | **from 0**, MinerU's numbering; null for plain text |
+| `page_start`, `page_end` | int32 | **from 0**, MinerU's numbering; null for plain text. For a video or a voice note they are seconds from the start (docs/adr/034) |
 | `bboxes` | string | JSON `[{"page": 0, "bbox": [x0, y0, x1, y1]}, …]` on MinerU's **0..1000 grid** per page |
 | `vector` | fixed_size_list<float32>[dim] | unit length; cosine distance |
 

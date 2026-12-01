@@ -140,7 +140,7 @@ the `vector` (pgvector) extension in `kb`.
 | `title` | what the parser read as the title — often missing, or a heading ("1. Introduction") |
 | `headings` (`text[]`), `lang`, `pages` | |
 | `bundle_uri` | the parsed bundle in silver, `…/documents/<tree>/<stem>.bundle.zip` — the same value as `assets.source_uri` |
-| `pdf_uri` | **the PDF itself, in bronze**: `s3://geobase-bronze/raw/<tree>/<name>.pdf`. Null for a bundle loaded without its source stamp |
+| `pdf_uri` | **the original file, in bronze** — a PDF, or a video, a voice note or a picture (docs/adr/034): `s3://geobase-bronze/raw/<tree>/<name>.pdf`. Null for a bundle loaded without its source stamp |
 | `chunks_uri`, `chunker_id`, `embedder_id`, `dim`, `n_chunks` | the chunk table (one LanceDB table per embedder, on silver) and how it was built. The portal reads the table for deep search (context/integrations/lance.md, docs/adr/020); `embedder_id` is what it filters on, so a table made by another model is never searched with this question's vector |
 
 Chunks are not in Postgres at all; `v_queryable_documents` is the

@@ -98,6 +98,18 @@ page 4 of another.
 The server pages by offset, not by cursor (docs/adr/010): the list sorts five
 ways and reports a total, and a cursor over one id serves neither.
 
+### A video, a voice note or a picture
+
+A document can also be a video, a voice note or a picture
+(docs/adr/034). Its card shows its format (`mp4`, `ogg`, `jpg`), and where a
+PDF shows its page count a recording shows its length (`3:25`). The button
+reads **Play video**, **Play recording** or **Open picture** and opens the
+file in a new tab the same way. In the deep search, a passage of a recording
+shows the time it covers (`0:12–0:40`) where a PDF passage shows `p. N`, and
+its button reads **Play from 0:12**. A frame of a video, or a picture, has no
+text: its row says "A frame of the video" or "A picture". The frame is not
+drawn in the page; playing from its second shows it.
+
 ## Filtering
 
 Four filters, and they combine:
