@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils'
 
 import { OpenPdf } from './OpenPdf'
 import { formatBbox, formatBytes, formatIngested, formatPages } from './formatAsset'
+import { formatClock, isRecording, mediaKind } from './media'
 
 export const MICRO = 'font-mono text-[11px] uppercase tracking-[0.06em] text-muted-foreground'
 
@@ -39,10 +40,18 @@ export function AssetCard({
   // size is always 0 in the catalog, so the page count stands in.
   const title =
     asset.document?.title && asset.document.title !== asset.name ? asset.document.title : null
-  const size =
-    asset.document && asset.document.pages != null
-      ? formatPages(asset.document.pages)
-      : formatBytes(asset.bytes)
+  // A recording's pages are its seconds; a picture has neither.
+  const kind = mediaKind(asset.format)
+  const pages = asset.document?.pages
+  const size = !asset.document
+    ? formatBytes(asset.bytes)
+    : pages == null
+      ? kind === 'image'
+        ? 'picture'
+        : formatBytes(asset.bytes)
+      : isRecording(kind)
+        ? formatClock(pages)
+        : formatPages(pages)
 
   return (
     <article className="flex h-full flex-col overflow-hidden rounded-lg border border-border bg-card">
@@ -90,7 +99,11 @@ export function AssetCard({
           for an asset with no coverage. Offered and broken is worse.
         */}
         {asset.document?.pdf && (
-          <OpenPdf assetId={asset.asset_id} className={cn(ACTION, 'disabled:opacity-60')} />
+          <OpenPdf
+            assetId={asset.asset_id}
+            kind={kind}
+            className={cn(ACTION, 'disabled:opacity-60')}
+          />
         )}
         {asset.bbox && (
           <Link to={`/map?asset=${asset.asset_id}`} title={bbox ?? undefined} className={ACTION}>

@@ -515,7 +515,12 @@ export function useCatalogDocumentPassage<TData = Awaited<ReturnType<typeof cata
 
 
 
-export type catalogDocumentPdfResponse200 = {
+export type catalogDocumentPdfResponse200ApplicationPdf = {
+  data: Blob
+  status: 200
+}
+
+export type catalogDocumentPdfResponse200ApplicationOctetStream = {
   data: Blob
   status: 200
 }
@@ -540,7 +545,7 @@ export type catalogDocumentPdfResponse503 = {
   status: 503
 }
 
-export type catalogDocumentPdfResponseSuccess = (catalogDocumentPdfResponse200) & {
+export type catalogDocumentPdfResponseSuccess = (catalogDocumentPdfResponse200ApplicationPdf | catalogDocumentPdfResponse200ApplicationOctetStream) & {
   headers: Headers;
 };
 export type catalogDocumentPdfResponseError = (catalogDocumentPdfResponse304 | catalogDocumentPdfResponse404 | catalogDocumentPdfResponse502 | catalogDocumentPdfResponse503) & {
@@ -558,7 +563,8 @@ export const getCatalogDocumentPdfUrl = (assetId: string,) => {
 }
 
 /**
- * The PDF behind one document, read from bronze.
+ * The file behind one document, read from bronze: a PDF, or a video, a
+ * voice note or a picture (docs/adr/034). The path still says `pdf`.
  *
  * A document's `source_uri` is the parsed bundle in silver; the file a person
  * wants to open is the PDF it was parsed from, which the data platform leaves
@@ -569,8 +575,10 @@ export const getCatalogDocumentPdfUrl = (assetId: string,) => {
  * Served whole and uncompressed — a PDF is already compressed — with a strong
  * ETag: `content_hash` is the PDF's own sha256, so a revalidation is a
  * catalog lookup and never a lake read. The client opens it in a new tab, so
- * the body is `inline` and carries the file's name.
- * @summary A document's PDF
+ * the body is `inline` and carries the file's name. The content type is
+ * the one the file's extension names, so the tab shows a PDF, plays a
+ * recording or shows a picture.
+ * @summary A document's file: its PDF, video, voice note or picture
  */
 export const catalogDocumentPdf = async (assetId: string, options?: Parameters<typeof httpClient>[1]): Promise<catalogDocumentPdfResponse> => {
 
@@ -641,7 +649,7 @@ export function useCatalogDocumentPdf<TData = Awaited<ReturnType<typeof catalogD
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * @summary A document's PDF
+ * @summary A document's file: its PDF, video, voice note or picture
  */
 
 export function useCatalogDocumentPdf<TData = Awaited<ReturnType<typeof catalogDocumentPdf>>, TError = void>(

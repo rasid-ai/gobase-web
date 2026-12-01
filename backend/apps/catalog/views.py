@@ -1,6 +1,7 @@
 """The Catalog API: browsing everything the knowledge base holds."""
 
 import logging
+import mimetypes
 import re
 
 from django.conf import settings
@@ -113,7 +114,8 @@ class DatasetListView(APIView):
 
 
 class DocumentPdfView(APIView):
-    """The PDF behind one document, read from bronze.
+    """The file behind one document, read from bronze: a PDF, or a video, a
+    voice note or a picture (docs/adr/034). The path still says `pdf`.
 
     A document's `source_uri` is the parsed bundle in silver; the file a person
     wants to open is the PDF it was parsed from, which the data platform leaves
@@ -124,12 +126,16 @@ class DocumentPdfView(APIView):
     Served whole and uncompressed — a PDF is already compressed — with a strong
     ETag: `content_hash` is the PDF's own sha256, so a revalidation is a
     catalog lookup and never a lake read. The client opens it in a new tab, so
-    the body is `inline` and carries the file's name.
+    the body is `inline` and carries the file's name. The content type is
+    the one the file's extension names, so the tab shows a PDF, plays a
+    recording or shows a picture.
     """
 
     @extend_schema(
         responses={
             (200, "application/pdf"): OpenApiTypes.BINARY,
+            # A video, a voice note or a picture, under its own media type.
+            (200, "application/octet-stream"): OpenApiTypes.BINARY,
             304: OpenApiResponse(
                 description=(
                     "The ETag sent in If-None-Match still matches; use the copy already held."
@@ -137,14 +143,14 @@ class DocumentPdfView(APIView):
             ),
             404: OpenApiResponse(
                 description=(
-                    "No active document with that id, or one whose PDF the catalog does not record."
+                    "No active document with that id, or one whose file the catalog lacks."
                 )
             ),
-            502: OpenApiResponse(description="The PDF could not be read."),
+            502: OpenApiResponse(description="The file could not be read."),
             503: OpenApiResponse(description="The lake could not be reached."),
         },
         operation_id="catalog_document_pdf",
-        summary="A document's PDF",
+        summary="A document's file: its PDF, video, voice note or picture",
         tags=["catalog"],
     )
     def get(self, request, asset_id):
@@ -167,7 +173,10 @@ class DocumentPdfView(APIView):
         except lake.LakeReadError as exc:
             raise LakeFailed() from exc
 
-        response = HttpResponse(data, content_type="application/pdf")
+        # From the name, not the bytes: the data platform only sends GoDoc the
+        # extensions it knows, and a browser needs the type to pick a viewer.
+        content_type = mimetypes.guess_type(document["filename"])[0] or "application/octet-stream"
+        response = HttpResponse(data, content_type=content_type)
         response["Content-Disposition"] = content_disposition_header(False, document["filename"])
         response["Content-Length"] = str(len(data))
         return cacheable(response, etag)
@@ -402,6 +411,9 @@ class DocumentPageView(APIView):
         if document is None:
             return Response(status=status.HTTP_404_NOT_FOUND)
         if page < 1 or (document.get("pages") and page > document["pages"]):
+            return Response(status=status.HTTP_404_NOT_FOUND)
+        # A recording or a picture has no pages to draw (docs/adr/034).
+        if not document["filename"].lower().endswith(".pdf"):
             return Response(status=status.HTTP_404_NOT_FOUND)
 
         etag = f'"{document["content_hash"]}:{chunk_id or "-"}:{page}:r{pages.RENDER_VERSION}"'

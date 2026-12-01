@@ -54,7 +54,9 @@ with markers, `[A1]`. The panel shows only what the answer cited
 - **Citations**, under the text: every cited asset, in marker order and with
   the same number — name, data type, and `p. N` for a passage. An asset cited
   at a page gets no second chip without one. Selecting one opens a
-  document's PDF in a new tab, at the cited page. Anything else, or a PDF
+  document's PDF in a new tab, at the cited page; a video or a voice note
+  plays from the cited moment, which the chip shows as a clock (`0:12`) in
+  place of `p. N` (docs/adr/034). Anything else, or a PDF
   that can't be fetched, opens the asset's metadata in the map's pane. The
   name and type come with the reference; a reference without them is looked
   up in the catalog. (Until 2026-11-15 a box below repeated every cited

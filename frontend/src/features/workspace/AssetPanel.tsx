@@ -5,6 +5,7 @@ import { type ReactNode, useState } from 'react'
 import { useCatalogAssetList, useCatalogDatasetList } from '@/api/generated/catalog/catalog'
 import type { AssetDetail, AssetListItem, Dataset } from '@/api/generated/model'
 import { Button, buttonVariants } from '@/components/ui/button'
+import { mediaKind } from '@/features/catalog/media'
 import { OpenPdf } from '@/features/catalog/OpenPdf'
 import { Input } from '@/components/ui/input'
 import { Segmented } from '@/components/ui/segmented'
@@ -585,6 +586,7 @@ export function AssetDetailPanel({
         {detail.data_type === 'document' ? (
           <OpenPdf
             assetId={detail.asset_id}
+            kind={mediaKind(detail.name)}
             className={buttonVariants({ variant: 'outline', size: 'sm' })}
           />
         ) : (
