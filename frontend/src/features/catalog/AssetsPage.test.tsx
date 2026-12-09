@@ -934,6 +934,8 @@ describe('File types', () => {
     expect(rows[0]).toHaveTextContent('60%')
     expect(rows[2]).toHaveTextContent('no extension')
     expect(rows[12]).toHaveTextContent('other (3 types)')
+    expect(rows[12]).toHaveTextContent('2.5%')
+    expect(rows[1]).toHaveTextContent('10')
     expect(screen.getByText('50 files')).toBeInTheDocument()
   })
 

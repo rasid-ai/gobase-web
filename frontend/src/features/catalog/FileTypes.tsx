@@ -33,7 +33,11 @@ export function barsOf(
 }
 
 function percent(share: number): string {
-  return share >= 10 ? `${Math.round(share)}%` : share >= 1 ? `${share.toFixed(1)}%` : '<1%'
+  // Small shares keep two decimals: one type can be most of bronze (a
+  // shapefile per locality), and the rest must still read apart.
+  if (share >= 10) return `${Math.round(share)}%`
+  if (share >= 1) return `${share.toFixed(1)}%`
+  return share > 0 && share < 0.01 ? '<0.01%' : `${share.toFixed(2)}%`
 }
 
 /**
@@ -80,7 +84,7 @@ export function FileTypes() {
                 <li
                   key={bar.label}
                   title={`${bar.label}: ${bar.files.toLocaleString()} files, ${bar.share}%`}
-                  className="grid grid-cols-[7.5rem_1fr_3.5rem] items-center gap-3 rounded-sm px-1 py-0.5 hover:bg-accent"
+                  className="grid grid-cols-[7.5rem_1fr_4rem_3.5rem] items-center gap-3 rounded-sm px-1 py-0.5 hover:bg-accent"
                 >
                   <span className="truncate font-mono text-xs text-foreground">{bar.label}</span>
                   <span className="h-3.5">
@@ -90,9 +94,12 @@ export function FileTypes() {
                       style={{ width: `${Math.max((bar.share / widest) * 100, 0.75)}%` }}
                     />
                   </span>
+                  <span className="text-right font-mono text-xs tabular-nums text-muted-foreground">
+                    {bar.files.toLocaleString()}
+                    <span className="sr-only"> files,</span>
+                  </span>
                   <span className="text-right font-mono text-xs tabular-nums text-foreground">
                     {percent(bar.share)}
-                    <span className="sr-only">, {bar.files} files</span>
                   </span>
                 </li>
               ))}
