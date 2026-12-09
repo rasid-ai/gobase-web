@@ -67,3 +67,10 @@ Single dots were still too small to find. The dots now cluster
 This replaces the earlier "no clustering" rule. The chip count still matches
 the map: every shape is in exactly one cluster or dot. The cluster shows no
 number, because the offline basemap has no font files to draw text with.
+
+## Revision 4 (2026-12-09)
+
+Clusters hand over to the real shapes earlier: they cluster up to zoom 10
+and fade out from zoom 10 to 11.5 (was 14 to 15.5). The largest cluster is
+35 px (was 40): 12 px for 2 shapes, 17 for 10, 23 for 50, 29 for 200, 35
+from 1000.

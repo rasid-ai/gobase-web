@@ -795,20 +795,20 @@ const POINT_TYPES = ['Point', 'MultiPoint']
 /**
  * How a drawn layer looks, by zoom (docs/adr/037). Zoomed out, small shapes
  * vanish under a pixel, so every polygon and line also gets a dot. Dots group
- * into clusters sized by their count. They fade out between zoom 14 and 15.5 as the shapes become big enough to see.
+ * into clusters sized by their count. They fade out between zoom 10 and 11.5 as the shapes become big enough to see.
  * Lines and outlines grow with the zoom, up to 20 px. No outline around them.
  */
-const MARKERS_GONE = 15.5
+const MARKERS_GONE = 11.5
 const markerFade: ExpressionSpecification = [
   'interpolate',
   ['linear'],
   ['zoom'],
-  14,
+  10,
   1,
   MARKERS_GONE,
   0,
 ]
-// Circle size by how many shapes a cluster holds: 12 px for 2, 40 px from 1000.
+// Circle size by how many shapes a cluster holds: 12 px for 2, 35 px from 1000.
 const clusterSize: ExpressionSpecification = [
   'interpolate',
   ['linear'],
@@ -816,20 +816,20 @@ const clusterSize: ExpressionSpecification = [
   2,
   12,
   10,
-  18,
+  17,
   50,
-  26,
+  23,
   200,
-  32,
+  29,
   1000,
-  40,
+  35,
 ]
 // Clusters are see-through, so the shapes under them still show.
 const clusterFade: ExpressionSpecification = [
   'interpolate',
   ['linear'],
   ['zoom'],
-  14,
+  10,
   0.65,
   MARKERS_GONE,
   0,
@@ -920,7 +920,7 @@ function DrawnLayer({ layer, color }: { layer: ActiveLayer; color: string }) {
       {/*
       One dot per polygon and line, grouped into clusters when zoomed out
       (docs/adr/037): the more shapes in a cluster, the bigger its circle, up
-      to 40 px. Clusters split as you zoom in and are gone by zoom 15.5.
+      to 35 px. Clusters split as you zoom in and are gone by zoom 11.5.
       */}
       <Source
         id={`dots-${layer.id}`}
@@ -928,7 +928,7 @@ function DrawnLayer({ layer, color }: { layer: ActiveLayer; color: string }) {
         data={markers}
         cluster
         clusterRadius={50}
-        clusterMaxZoom={14}
+        clusterMaxZoom={10}
       >
         <Layer
           id={`asset-${layer.id}-clusters`}
