@@ -805,22 +805,12 @@ const markerFade: ExpressionSpecification = [
   'interpolate',
   ['linear'],
   ['zoom'],
-  12,
+  14,
   1,
   MARKERS_GONE,
   0,
 ]
-const roadWidth: ExpressionSpecification = [
-  'interpolate',
-  ['linear'],
-  ['zoom'],
-  6,
-  2.5,
-  12,
-  2,
-  16,
-  3,
-]
+const roadWidth: ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], 6, 4, 12, 3, 16, 4]
 
 function DrawnLayer({ layer, color, halo }: { layer: ActiveLayer; color: string; halo: string }) {
   // Only a shown layer reads. Hiding a layer is still a paint change and never
