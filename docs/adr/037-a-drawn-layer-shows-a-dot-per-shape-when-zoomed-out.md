@@ -39,3 +39,16 @@ Hasan: still too hard to see. Everything made bolder: dots 4 px at zoom 8 to
 4 px zoomed out (3 px at 12, 4 px at 16) over a casing 3 px wider; polygon
 fill 60 % at zoom 10 to 35 % at 16; polygon outlines 2.5 px at zoom 10 to
 1.5 px at 16.
+
+## Revision 2 (2026-12-09)
+
+The light casing under lines and the light ring around dots are removed:
+they read as a white outline. Instead, widths grow with the zoom
+(exponential curve) so a line is thin when zoomed out and wide when
+zoomed in, capped at 20 px:
+
+- lines: 2 px at zoom 6, 4 at 12, 10 at 16, 20 at 19;
+- polygon outlines: 1 px at zoom 6, 2 at 12, 4 at 16, 8 at 19;
+- dots: radius 3 px at zoom 6, 4 at 10, 8 at 14, still fading out from 14 to 15.5.
+
+The `halo` map token is gone with them.

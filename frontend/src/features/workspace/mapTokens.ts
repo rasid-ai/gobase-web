@@ -13,8 +13,6 @@ export type MapTokens = {
   result: string
   footprint: string
   selection: string
-  /** The page background: the ring and casing that lift a drawn layer off the basemap. */
-  halo: string
   /** The drawn-layer palette, `--map-layer-1` to `--map-layer-N`. */
   layers: string[]
 }
@@ -23,7 +21,6 @@ const TOKENS = {
   result: '--map-result',
   footprint: '--map-footprint',
   selection: '--map-selection',
-  halo: '--background',
 } as const
 
 /** How many `--map-layer-*` tokens tokens.css defines. */
@@ -74,7 +71,6 @@ function read(): MapTokens {
     result: of(TOKENS.result),
     footprint: of(TOKENS.footprint),
     selection: of(TOKENS.selection),
-    halo: of(TOKENS.halo),
     layers: Array.from({ length: LAYER_PALETTE_SIZE }, (_, i) => of(`--map-layer-${i + 1}`)),
   }
 }

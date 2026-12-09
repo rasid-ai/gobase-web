@@ -607,7 +607,6 @@ function MapWorkspace() {
               key={layer.id}
               layer={layer}
               color={colors.get(layer.id) ?? tokens.result}
-              halo={tokens.halo}
             />
           ))}
 
@@ -797,8 +796,7 @@ const POINT_TYPES = ['Point', 'MultiPoint']
  * How a drawn layer looks, by zoom (docs/adr/037). Zoomed out, small shapes
  * vanish under a pixel, so every polygon and line also gets a dot, which
  * fades out between zoom 14 and 15.5 as the shapes become big enough to see.
- * Lines are wider when zoomed out and sit on a casing in the page colour, so
- * a road stays visible over the basemap's roads.
+ * Lines and outlines grow with the zoom, up to 20 px. No outline around them.
  */
 const MARKERS_GONE = 15.5
 const markerFade: ExpressionSpecification = [
@@ -810,9 +808,34 @@ const markerFade: ExpressionSpecification = [
   MARKERS_GONE,
   0,
 ]
-const roadWidth: ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], 6, 4, 12, 3, 16, 4]
+const roadWidth: ExpressionSpecification = [
+  'interpolate',
+  ['exponential', 1.5],
+  ['zoom'],
+  6,
+  2,
+  12,
+  4,
+  16,
+  10,
+  19,
+  20,
+]
+const outlineWidth: ExpressionSpecification = [
+  'interpolate',
+  ['exponential', 1.5],
+  ['zoom'],
+  6,
+  1,
+  12,
+  2,
+  16,
+  4,
+  19,
+  8,
+]
 
-function DrawnLayer({ layer, color, halo }: { layer: ActiveLayer; color: string; halo: string }) {
+function DrawnLayer({ layer, color }: { layer: ActiveLayer; color: string }) {
   // Only a shown layer reads. Hiding a layer is still a paint change and never
   // a fetch (docs/adr/008). Moving the map is a fetch, unless an area is drawn
   // — then the area is what is read, and moving changes nothing (docs/adr/014).
@@ -842,17 +865,7 @@ function DrawnLayer({ layer, color, halo }: { layer: ActiveLayer; color: string;
           layout={{ visibility }}
           paint={{
             'line-color': color,
-            'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2.5, 16, 1.5],
-          }}
-        />
-        <Layer
-          id={`asset-${layer.id}-casing`}
-          type="line"
-          filter={['in', ['geometry-type'], ['literal', LINE_TYPES]]}
-          layout={{ visibility, 'line-cap': 'round', 'line-join': 'round' }}
-          paint={{
-            'line-color': halo,
-            'line-width': ['interpolate', ['linear'], ['zoom'], 6, 7, 12, 6, 16, 7],
+            'line-width': outlineWidth,
           }}
         />
         <Layer
@@ -886,11 +899,8 @@ function DrawnLayer({ layer, color, halo }: { layer: ActiveLayer; color: string;
           layout={{ visibility }}
           paint={{
             'circle-color': color,
-            'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, 4, 14, 5.5],
-            'circle-stroke-color': halo,
-            'circle-stroke-width': 1.5,
+            'circle-radius': ['interpolate', ['exponential', 1.5], ['zoom'], 6, 3, 10, 4, 14, 8],
             'circle-opacity': markerFade,
-            'circle-stroke-opacity': markerFade,
           }}
         />
       </Source>
