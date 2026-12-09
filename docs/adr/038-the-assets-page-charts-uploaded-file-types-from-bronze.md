@@ -27,7 +27,8 @@ GoBase skips has no row at all.
   with no extension is "(none)".
 - On the Assets page, a **File types** button in the header opens a dialog
   with a horizontal bar chart: one bar per extension, longest first, the
-  share in percent at the end of each bar and the exact count in a tooltip.
+  file count and the share in percent at the end of each bar (two decimals
+  below 1 %, so small types still read apart).
   The 12 largest are named; the rest are one "other (N types)" bar. One
   colour (`--primary`), so no legend. The count is read only when the dialog
   opens.
