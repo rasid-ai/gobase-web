@@ -31,3 +31,11 @@ or thinning was not an option.
 - Loading is unchanged: a layer still reads at most its page budget and says
   when it is truncated. Vector tiles would change that, and are a separate
   decision.
+
+## Revision · 2026-12-09, same day
+
+Hasan: still too hard to see. Everything made bolder: dots 4 px at zoom 8 to
+5.5 px at 14 with a 1.5 px ring, kept until zoom 14 and gone by 15.5; lines
+4 px zoomed out (3 px at 12, 4 px at 16) over a casing 3 px wider; polygon
+fill 60 % at zoom 10 to 35 % at 16; polygon outlines 2.5 px at zoom 10 to
+1.5 px at 16.

@@ -796,11 +796,11 @@ const POINT_TYPES = ['Point', 'MultiPoint']
 /**
  * How a drawn layer looks, by zoom (docs/adr/037). Zoomed out, small shapes
  * vanish under a pixel, so every polygon and line also gets a dot, which
- * fades out between zoom 12 and 13.5 as the shapes become big enough to see.
+ * fades out between zoom 14 and 15.5 as the shapes become big enough to see.
  * Lines are wider when zoomed out and sit on a casing in the page colour, so
  * a road stays visible over the basemap's roads.
  */
-const MARKERS_GONE = 13.5
+const MARKERS_GONE = 15.5
 const markerFade: ExpressionSpecification = [
   'interpolate',
   ['linear'],
@@ -842,7 +842,7 @@ function DrawnLayer({ layer, color, halo }: { layer: ActiveLayer; color: string;
           paint={{
             'fill-color': color,
             // Stronger when zoomed out, so a large area still reads.
-            'fill-opacity': ['interpolate', ['linear'], ['zoom'], 10, 0.45, 15, 0.25],
+            'fill-opacity': ['interpolate', ['linear'], ['zoom'], 10, 0.6, 16, 0.35],
           }}
         />
         <Layer
@@ -850,7 +850,10 @@ function DrawnLayer({ layer, color, halo }: { layer: ActiveLayer; color: string;
           type="line"
           filter={['in', ['geometry-type'], ['literal', AREA_TYPES]]}
           layout={{ visibility }}
-          paint={{ 'line-color': color, 'line-width': 1.5 }}
+          paint={{
+            'line-color': color,
+            'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2.5, 16, 1.5],
+          }}
         />
         <Layer
           id={`asset-${layer.id}-casing`}
@@ -859,7 +862,7 @@ function DrawnLayer({ layer, color, halo }: { layer: ActiveLayer; color: string;
           layout={{ visibility, 'line-cap': 'round', 'line-join': 'round' }}
           paint={{
             'line-color': halo,
-            'line-width': ['interpolate', ['linear'], ['zoom'], 6, 4.5, 12, 4, 16, 5],
+            'line-width': ['interpolate', ['linear'], ['zoom'], 6, 7, 12, 6, 16, 7],
           }}
         />
         <Layer
@@ -893,9 +896,9 @@ function DrawnLayer({ layer, color, halo }: { layer: ActiveLayer; color: string;
           layout={{ visibility }}
           paint={{
             'circle-color': color,
-            'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, 2.5, 12, 3.5],
+            'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, 4, 14, 5.5],
             'circle-stroke-color': halo,
-            'circle-stroke-width': 1,
+            'circle-stroke-width': 1.5,
             'circle-opacity': markerFade,
             'circle-stroke-opacity': markerFade,
           }}
