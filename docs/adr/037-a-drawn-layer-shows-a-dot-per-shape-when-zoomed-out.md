@@ -74,3 +74,10 @@ Clusters hand over to the real shapes earlier: they cluster up to zoom 10
 and fade out from zoom 10 to 11.5 (was 14 to 15.5). The largest cluster is
 35 px (was 40): 12 px for 2 shapes, 17 for 10, 23 for 50, 29 for 200, 35
 from 1000.
+
+## Revision 5 (2026-12-09)
+
+A "Bubble view" button, centred at the bottom of the map, turns the
+bubbles (clusters and single dots) on and off for every drawn layer. The
+shapes themselves stay. On by default; the choice is kept in localStorage
+(`map.bubbles`), so it holds on the next visit.

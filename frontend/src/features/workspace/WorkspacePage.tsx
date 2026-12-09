@@ -24,6 +24,7 @@ import { useAreaParam } from '@/features/places/useAreaParam'
 import { cn } from '@/lib/utils'
 
 import { AssetPane, type PanePlace } from './AssetPanel'
+import { BubbleToggle, useBubbles } from './BubbleToggle'
 import { DrawArea } from './DrawArea'
 import { LayersPanel } from './LayersPanel'
 import { PlaceSearch } from './PlaceSearch'
@@ -161,6 +162,7 @@ function MapWorkspace() {
   const tokens = useMapTokens()
   const toast = useToast()
   const { layers, add, remove, setView, drawnArea, setDrawnArea } = useLayers()
+  const [bubbles, toggleBubbles] = useBubbles()
   const colors = layerColors(
     layers.map((layer) => layer.id),
     tokens.layers,
@@ -607,6 +609,7 @@ function MapWorkspace() {
               key={layer.id}
               layer={layer}
               color={colors.get(layer.id) ?? tokens.result}
+              bubbles={bubbles}
             />
           ))}
 
@@ -670,6 +673,7 @@ function MapWorkspace() {
           <PlaceSearch onGo={goTo} onGoPlace={goToPlace} />
         </div>
         <LayersPanel />
+        <BubbleToggle on={bubbles} onToggle={toggleBubbles} />
 
         {/*
         Nothing covering the point or overlapping the area renders nothing at
@@ -861,7 +865,15 @@ const outlineWidth: ExpressionSpecification = [
   8,
 ]
 
-function DrawnLayer({ layer, color }: { layer: ActiveLayer; color: string }) {
+function DrawnLayer({
+  layer,
+  color,
+  bubbles,
+}: {
+  layer: ActiveLayer
+  color: string
+  bubbles: boolean
+}) {
   // Only a shown layer reads. Hiding a layer is still a paint change and never
   // a fetch (docs/adr/008). Moving the map is a fetch, unless an area is drawn
   // — then the area is what is read, and moving changes nothing (docs/adr/014).
@@ -869,6 +881,8 @@ function DrawnLayer({ layer, color }: { layer: ActiveLayer; color: string }) {
   const data = useMemo(() => toFeatureCollection(features), [features])
   const markers = useMemo(() => markerPoints(data), [data])
   const visibility = layer.visible ? 'visible' : 'none'
+  // The Bubble view button turns the zoomed-out bubbles off for every layer.
+  const bubbleVisibility = layer.visible && bubbles ? 'visible' : 'none'
 
   return (
     <>
@@ -935,7 +949,7 @@ function DrawnLayer({ layer, color }: { layer: ActiveLayer; color: string }) {
           type="circle"
           maxzoom={MARKERS_GONE}
           filter={['has', 'point_count']}
-          layout={{ visibility }}
+          layout={{ visibility: bubbleVisibility }}
           paint={{
             'circle-color': color,
             'circle-radius': clusterSize,
@@ -950,7 +964,7 @@ function DrawnLayer({ layer, color }: { layer: ActiveLayer; color: string }) {
           type="circle"
           maxzoom={MARKERS_GONE}
           filter={['!', ['has', 'point_count']]}
-          layout={{ visibility }}
+          layout={{ visibility: bubbleVisibility }}
           paint={{
             'circle-color': color,
             'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, 6, 14, 8],

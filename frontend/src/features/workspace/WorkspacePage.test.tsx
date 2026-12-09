@@ -497,6 +497,40 @@ describe('managing drawn layers', () => {
     expect(calls.filter((call) => call === DATA_URL).length).toBe(fetchesAfterDraw)
   })
 
+  it('turns the bubbles off and on with the Bubble view button, and remembers it', async () => {
+    window.localStorage.removeItem('map.bubbles')
+    mockFetch({
+      ...session(),
+      ...pane(POINT),
+      [DATA_URL]: { status: 200, body: data() },
+    })
+    const user = userEvent.setup()
+    renderApp('/map')
+    await clickMap(user)
+    await user.click(screen.getByRole('button', { name: /^Draw roads$/ }))
+    const button = screen.getByRole('button', { name: /bubble view on/i })
+    expect(button).toHaveAttribute('aria-pressed', 'true')
+
+    await user.click(button)
+
+    await waitFor(() => {
+      const clusters = document.querySelector(`[data-layer="asset-${ASSET_ID}-clusters"]`)
+      expect(clusters?.getAttribute('data-visibility')).toBe('none')
+    })
+    const dots = document.querySelector(`[data-layer="asset-${ASSET_ID}-markers"]`)
+    expect(dots?.getAttribute('data-visibility')).toBe('none')
+    // The shapes themselves stay.
+    const fill = document.querySelector(`[data-layer="asset-${ASSET_ID}-fill"]`)
+    expect(fill?.getAttribute('data-visibility')).toBe('visible')
+    expect(window.localStorage.getItem('map.bubbles')).toBe('off')
+
+    await user.click(screen.getByRole('button', { name: /bubble view off/i }))
+    await waitFor(() => {
+      const clusters = document.querySelector(`[data-layer="asset-${ASSET_ID}-clusters"]`)
+      expect(clusters?.getAttribute('data-visibility')).toBe('visible')
+    })
+  })
+
   it('removes one layer and clears them all', async () => {
     mockFetch({
       ...session(),
