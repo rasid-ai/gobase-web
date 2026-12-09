@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 
 import { useAuth } from '@/app/auth/useAuth'
+import { AskWindowPage } from '@/features/ask/AskWindowPage'
 import { SignInPage } from '@/features/auth/SignInPage'
 import { AssetsPage } from '@/features/catalog/AssetsPage'
 import { LandingPage } from '@/features/landing/LandingPage'
@@ -18,7 +19,8 @@ import { WorkspacePage } from '@/features/workspace/WorkspacePage'
  *
  * Unauthenticated:  /  Landing · /signin  Sign in · everything else -> /signin
  * Authenticated:    /  -> /map · /map  Atlas · /assets  Assets
- *                   /runs  Data Governance · everything else -> /map
+ *                   /runs  Data Governance · /ask  the Ask window (docs/adr/035)
+ *                   everything else -> /map
  */
 export function AppRoutes() {
   const { status, sessionExpired } = useAuth()
@@ -51,6 +53,8 @@ export function AppRoutes() {
         <Route path="/assets" element={<AssetsPage />} />
         <Route path="/runs" element={<RunsPage />} />
       </Route>
+      {/* The Ask window: no shell, the conversation is the whole page. */}
+      <Route path="/ask" element={<AskWindowPage />} />
       {/* The root has no meaning once you are signed in; the map is home. */}
       <Route path="*" element={<Navigate to="/map" replace />} />
     </Routes>

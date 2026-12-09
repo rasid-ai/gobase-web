@@ -16,6 +16,7 @@ import type { AskContextRequest, ChatReference, Place } from '@/api/generated/mo
 import { useToast } from '@/components/ui/toast'
 import { type AskScope, AskPanel } from '@/features/ask/AskPanel'
 import { AskToggle } from '@/features/ask/AskToggle'
+import { type AskMessage, WINDOW_NAME, askWindowUrl, openChannel } from '@/features/ask/askChannel'
 import { layerLabel, layerScopeOf } from '@/features/ask/references'
 import { useAsk } from '@/features/ask/useAsk'
 import type { Bbox } from '@/features/places/bbox'
@@ -159,7 +160,10 @@ function MapWorkspace() {
   const tokens = useMapTokens()
   const toast = useToast()
   const { layers, add, remove, setView, drawnArea, setDrawnArea } = useLayers()
-  const colors = layerColors(layers.map((layer) => layer.id), tokens.layers)
+  const colors = layerColors(
+    layers.map((layer) => layer.id),
+    tokens.layers,
+  )
   const map = useRef<MapRef | null>(null)
 
   /**
@@ -505,6 +509,77 @@ function MapWorkspace() {
     onDone: onAskDone,
   })
 
+  /**
+   * The Ask window (docs/adr/035): the conversation in its own browser
+   * window, the map here. While it is open the panel stays closed; this tab
+   * sends it what "here" is and acts on what its answers put on the map.
+   */
+  const [poppedOut, setPoppedOut] = useState(false)
+  const askChannel = useRef<BroadcastChannel | null>(null)
+  const postAsk = (message: AskMessage) => askChannel.current?.postMessage(message)
+  const sendContext = () =>
+    postAsk({
+      type: 'context',
+      context: getAskContext(),
+      scope: askScope,
+      assetSelected: selectedId !== null,
+    })
+  const fromWindow = useRef<(message: AskMessage) => void>(() => {})
+  const onWindowMessage = (message: AskMessage) => {
+    if (message.type === 'window-open') {
+      setPoppedOut(true)
+      setAskOpen(false)
+      sendContext()
+    } else if (message.type === 'window-closed') {
+      // The conversation comes back to the docked panel, read from the agent.
+      setPoppedOut(false)
+      ask.newChat()
+      if (message.sessionId) void ask.openSession(message.sessionId)
+      setAskOpen(true)
+    } else if (message.type === 'reference') onAskReference(message.reference)
+    else if (message.type === 'done') onAskDone(message.references)
+    else if (message.type === 'select') select(message.assetId)
+    else if (message.type === 'frame') fit(message.bbox)
+  }
+  useEffect(() => {
+    fromWindow.current = onWindowMessage
+  })
+
+  useEffect(() => {
+    const channel = openChannel()
+    askChannel.current = channel
+    if (!channel) return
+    channel.onmessage = (event: MessageEvent<AskMessage>) => fromWindow.current(event.data)
+    // A window may be open from before this tab loaded.
+    channel.postMessage({ type: 'map-hello' } satisfies AskMessage)
+    const gone = () => channel.postMessage({ type: 'map-gone' } satisfies AskMessage)
+    window.addEventListener('pagehide', gone)
+    return () => {
+      window.removeEventListener('pagehide', gone)
+      gone()
+      channel.close()
+      askChannel.current = null
+    }
+  }, [])
+
+  // What "here" is changed: tell the window. The viewport is sent on move end.
+  useEffect(() => {
+    if (poppedOut) sendContext()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- sendContext reads these
+  }, [poppedOut, drawnArea, point, selectedId])
+
+  function popOut() {
+    const opened = window.open(
+      askWindowUrl(ask.conversation.turns.length > 0 ? ask.conversation.sessionId : null),
+      WINDOW_NAME,
+      'popup,width=640,height=900',
+    )
+    // A blocked pop-up leaves the panel where it is.
+    if (!opened) return
+    setAskOpen(false)
+    setPoppedOut(true)
+  }
+
   return (
     <div className="flex h-full w-full">
       <div className="relative h-full min-w-0 flex-1">
@@ -514,7 +589,10 @@ function MapWorkspace() {
           mapStyle={OSM}
           onClick={onMapClick}
           onLoad={onLoad}
-          onMoveEnd={onMoveEnd}
+          onMoveEnd={() => {
+            onMoveEnd()
+            if (poppedOut) sendContext()
+          }}
           cursor={mode === 'navigate' || mode === 'semantic' ? 'grab' : 'crosshair'}
           style={{ position: 'absolute', inset: 0 }}
         >
@@ -615,7 +693,13 @@ function MapWorkspace() {
           {askOpen ? null : (
             <AskToggle
               unread={ask.unread}
+              detached={poppedOut}
               onOpen={() => {
+                if (poppedOut) {
+                  // Focus the window that is open; '' does not reload it.
+                  window.open('', WINDOW_NAME)?.focus()
+                  return
+                }
                 setAskOpen(true)
                 ask.markRead()
               }}
@@ -652,6 +736,7 @@ function MapWorkspace() {
           onClose={() => setAskOpen(false)}
           onSelectAsset={select}
           onFrame={fit}
+          onPopOut={typeof BroadcastChannel === 'undefined' ? undefined : popOut}
         />
       ) : null}
     </div>

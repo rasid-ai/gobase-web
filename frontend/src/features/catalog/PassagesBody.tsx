@@ -7,7 +7,14 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 
 import { ACTION, AssetCard, MICRO } from './AssetCard'
-import { formatClock, isRecording, type MediaKind, mediaKind } from './media'
+import {
+  formatClock,
+  formatPlaces,
+  isDownload,
+  isRecording,
+  type MediaKind,
+  mediaKind,
+} from './media'
 import { OpenPdf } from './OpenPdf'
 import { PagePreview } from './PagePreview'
 
@@ -158,15 +165,9 @@ function DocumentSkeleton() {
  */
 export function formatPassagePages(passage: Passage, kind: MediaKind = 'pdf'): string | null {
   if (passage.page_start == null) return null
-  if (isRecording(kind)) {
-    const from = formatClock(passage.page_start - 1)
-    const to = formatClock((passage.page_end ?? passage.page_start) - 1)
-    return to === from ? from : `${from}–${to}`
-  }
-  if (passage.page_end != null && passage.page_end !== passage.page_start) {
-    return `pp. ${passage.page_start}–${passage.page_end}`
-  }
-  return `p. ${passage.page_start}`
+  // A text file has no pages: its "page 1" says nothing.
+  if (kind === 'text') return null
+  return formatPlaces(kind, passage.page_start, passage.page_end ?? passage.page_start)
 }
 
 /**
@@ -201,7 +202,8 @@ function PassageRow({
   // A frame of a video, or a picture, is found by what it shows: it has no words.
   const text = passage.text || (kind === 'video' ? 'A frame of the video' : 'A picture')
   const heading = passage.heading_path.join(' › ')
-  const previewing = expanded && canOpen && page !== null
+  // Only a PDF has page images (docs/adr/034, docs/adr/036).
+  const previewing = expanded && canOpen && page !== null && kind === 'pdf'
   const Chevron = expanded ? ChevronUp : ChevronDown
 
   return (
@@ -258,7 +260,7 @@ function PassageRow({
                 </div>
               ) : null}
             </div>
-            {kind === 'image' ? (
+            {kind === 'image' || kind === 'text' || isDownload(kind) ? (
               <OpenPdf
                 assetId={assetId}
                 kind={kind}
