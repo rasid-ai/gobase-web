@@ -659,7 +659,7 @@ describe('the Ask window (docs/adr/035)', () => {
 
     const panel = await screen.findByRole('complementary', { name: 'Ask' })
     expect(await within(panel).findByText(/Along the eastern bank/)).toBeTruthy()
-    expect(within(panel).getByRole('button', { name: 'Close this window' })).toBeTruthy()
+    expect(within(panel).queryByRole('button', { name: 'Close Ask' })).toBeNull()
     expect(within(panel).queryByRole('separator')).toBeNull()
     expect(within(panel).getByText(/The map is closed/)).toBeTruthy()
     await waitFor(() => expect(other.heard).toContainEqual({ type: 'window-open' }))
@@ -673,6 +673,17 @@ describe('the Ask window (docs/adr/035)', () => {
     expect(
       await within(panel).findByText('Asking about · this point · 1 asset selected'),
     ).toBeTruthy()
+
+    // "Back to map" hands the chat back to the map tab, once, and closes the window.
+    const close = vi.fn()
+    vi.stubGlobal('close', close)
+    await userEvent.setup().click(within(panel).getByRole('button', { name: /Back to map/ }))
+    await waitFor(() =>
+      expect(other.heard.filter((m) => m.type === 'window-closed')).toEqual([
+        { type: 'window-closed', sessionId: STORED },
+      ]),
+    )
+    expect(close).toHaveBeenCalled()
     other.channel.close()
   })
 })

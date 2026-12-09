@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { CircleAlert, ExternalLink, History, Square, Trash2, X } from 'lucide-react'
+import { CircleAlert, ExternalLink, History, PanelRight, Square, Trash2, X } from 'lucide-react'
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 
 import {
@@ -166,9 +166,22 @@ export function AskPanel({
             <ExternalLink />
           </IconButton>
         ) : null}
-        <IconButton label={docked ? 'Close Ask' : 'Close this window'} onClick={onClose}>
-          <X />
-        </IconButton>
+        {docked ? (
+          <IconButton label="Close Ask" onClick={onClose}>
+            <X />
+          </IconButton>
+        ) : (
+          // In the Ask window: one plain way back to the panel beside the map.
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={onClose}
+            title="Put Ask back beside the map and close this window"
+          >
+            <PanelRight aria-hidden="true" />
+            Back to map
+          </Button>
+        )}
       </header>
 
       {view === 'sessions' ? (

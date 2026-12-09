@@ -31,6 +31,8 @@ export function AskWindowPage() {
   }, [map])
 
   const post = (message: AskMessage) => channel.current?.postMessage(message)
+  const docked = useRef(false)
+  const dock = useRef<() => void>(() => {})
 
   const ask = useAsk({
     open: true,
@@ -74,11 +76,16 @@ export function AskWindowPage() {
     }
     // Tell the map we are here; it answers with what it is looking at.
     opened.postMessage({ type: 'window-open' } satisfies AskMessage)
-    const closing = () =>
+    const closing = () => {
+      // Once: "Back to map" sends it, then closing the window would again.
+      if (docked.current) return
+      docked.current = true
       opened.postMessage({
         type: 'window-closed',
         sessionId: sessionId.current,
       } satisfies AskMessage)
+    }
+    dock.current = closing
     window.addEventListener('pagehide', closing)
     return () => {
       window.removeEventListener('pagehide', closing)
@@ -94,7 +101,12 @@ export function AskWindowPage() {
         ask={ask}
         scope={map?.scope ?? null}
         assetSelected={map?.assetSelected ?? false}
-        onClose={() => window.close()}
+        onClose={() => {
+          // Tell the map first: a window the browser will not close (opened by
+          // hand, not by the pop-out button) still hands the chat back.
+          dock.current()
+          window.close()
+        }}
         onSelectAsset={(assetId) => post({ type: 'select', assetId })}
         onFrame={(bbox) => post({ type: 'frame', bbox })}
       />
