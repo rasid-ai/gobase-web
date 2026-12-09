@@ -266,3 +266,15 @@ nowhere to go.
   documents and three passages each, ranked by cosine alone.
 - **Highlighting the matching words in a passage's text.** The match is by
   meaning, and the index does not say which words carried it.
+
+## File types
+
+A **File types** button in the header opens a chart of what was uploaded: one
+bar per file extension, with its share of all files in percent (the exact
+count shows on hover). It counts every file in bronze, the files as they were
+uploaded, including the types GoBase does not read. A shapefile and its parts
+(.shx, .dbf, .prj, ...) count as one file. The 12 largest types are named; the
+rest are one "other" bar. The numbers come from `GET /api/catalog/file-types`
+and can be up to 5 minutes old (docs/adr/038).
+
+Not built: filtering the chart by dataset, or by what GoBase made of each type.

@@ -471,6 +471,25 @@ class DatasetListSerializer(serializers.Serializer):
     results = DatasetSerializer(many=True, read_only=True)
 
 
+class FileTypeSerializer(serializers.Serializer):
+    """One extension and how many uploaded files carry it."""
+
+    extension = serializers.CharField(
+        read_only=True, help_text='Lower case, no dot, e.g. "pdf". "(none)" for no extension.'
+    )
+    files = serializers.IntegerField(read_only=True)
+    share = serializers.FloatField(read_only=True, help_text="Percent of all files, 0-100.")
+
+
+class FileTypesSerializer(serializers.Serializer):
+    """The uploaded files in bronze, by extension (docs/adr/038)."""
+
+    total = serializers.IntegerField(
+        read_only=True, help_text="Files counted; a shapefile and its parts count once."
+    )
+    types = FileTypeSerializer(many=True, read_only=True)
+
+
 class SimilarAssetsQuerySerializer(serializers.Serializer):
     """A question or a sentence, and how many matches to return."""
 

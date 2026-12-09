@@ -63,6 +63,8 @@ export * from './dataTypeCount';
 export * from './document';
 export * from './documentPassage';
 export * from './documentPassages';
+export * from './fileType';
+export * from './fileTypes';
 export * from './health';
 export * from './kindEnum';
 export * from './lakeCredentials';

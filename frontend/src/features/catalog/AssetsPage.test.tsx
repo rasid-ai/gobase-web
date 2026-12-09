@@ -899,3 +899,55 @@ describe('browsing by dataset', () => {
     )
   })
 })
+
+describe('File types', () => {
+  const FILE_TYPES = 'GET /api/catalog/file-types'
+  const types = [
+    { extension: 'shp', files: 30, share: 60 },
+    { extension: 'pdf', files: 10, share: 20 },
+    { extension: '(none)', files: 5, share: 10 },
+    ...Array.from({ length: 12 }, (_, index) => ({
+      extension: `x${index}`,
+      files: 1,
+      share: 0.83,
+    })),
+  ]
+
+  it('opens a bar chart of every uploaded file type, small ones grouped', async () => {
+    const { calls } = mockFetch({
+      ...session(),
+      [FIRST_PAGE]: { status: 200, body: page() },
+      [FILE_TYPES]: { status: 200, body: { total: 50, types } },
+    })
+    const user = userEvent.setup()
+    await openAssets()
+    // Nothing is counted until the chart is asked for.
+    expect(calls.some((call) => call.startsWith(FILE_TYPES))).toBe(false)
+
+    await user.click(screen.getByRole('button', { name: /file types/i }))
+
+    const chart = await screen.findByRole('list', { name: /share of files by type/i })
+    const rows = within(chart).getAllByRole('listitem')
+    // 12 named bars, then the 3 smallest as one.
+    expect(rows).toHaveLength(13)
+    expect(rows[0]).toHaveTextContent('.shp')
+    expect(rows[0]).toHaveTextContent('60%')
+    expect(rows[2]).toHaveTextContent('no extension')
+    expect(rows[12]).toHaveTextContent('other (3 types)')
+    expect(screen.getByText('50 files')).toBeInTheDocument()
+  })
+
+  it('says so when the files cannot be counted', async () => {
+    mockFetch({
+      ...session(),
+      [FIRST_PAGE]: { status: 200, body: page() },
+      [FILE_TYPES]: { status: 503, body: {} },
+    })
+    const user = userEvent.setup()
+    await openAssets()
+
+    await user.click(screen.getByRole('button', { name: /file types/i }))
+
+    expect(await screen.findByText(/could not be counted/i)).toBeInTheDocument()
+  })
+})

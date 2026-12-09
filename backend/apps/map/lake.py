@@ -735,6 +735,25 @@ def read_vector_features(
     }
 
 
+def list_files(root: str) -> list[str]:
+    """Every object under a lake prefix, as full URIs (docs/adr/038).
+
+    DuckDB's `glob` lists the prefix through the same configured store the
+    reads use. A local directory lists the same way, which is what the tests use.
+    """
+    try:
+        reader = _shared_connection().cursor()
+    except duckdb.Error as exc:
+        raise LakeUnavailable(str(exc)) from exc
+    try:
+        reader.execute("SELECT file FROM glob(?)", [root.rstrip("/") + "/**"])
+        return [row[0] for row in reader.fetchall()]
+    except duckdb.Error as exc:
+        raise _classify(exc, root) from exc
+    finally:
+        reader.close()
+
+
 def read_blob(uri: str) -> bytes:
     """Read one object from the lake whole, as bytes.
 

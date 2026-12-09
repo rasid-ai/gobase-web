@@ -17,7 +17,7 @@ from rest_framework.views import APIView
 from apps.map import lake
 from apps.map.http import LakeFailed, LakeUnreachable, cacheable
 
-from . import chunks, godoc, kb, pages, passages
+from . import chunks, filetypes, godoc, kb, pages, passages
 from .serializers import (
     CHUNK_ID_PATTERN,
     AssetListQuerySerializer,
@@ -26,6 +26,7 @@ from .serializers import (
     DatasetListSerializer,
     DocumentPageQuerySerializer,
     DocumentPassageSerializer,
+    FileTypesSerializer,
     PassagesQuerySerializer,
     PassagesSerializer,
     SimilarAssetsQuerySerializer,
@@ -111,6 +112,31 @@ class DatasetListView(APIView):
             ingested_before=filters.get("ingested_before"),
         )
         return Response(DatasetListSerializer({"results": datasets}).data)
+
+
+class FileTypesView(APIView):
+    """What kinds of files were uploaded: each extension's share of bronze.
+
+    Every file, the ones GoBase cannot read included, counted from bronze
+    itself (docs/adr/038). A shapefile and its parts count as one file.
+    Cached for a few minutes: listing bronze takes seconds.
+    """
+
+    @extend_schema(
+        responses={
+            200: FileTypesSerializer,
+            503: OpenApiResponse(description="The lake could not be reached."),
+        },
+        operation_id="catalog_file_types",
+        summary="Uploaded files by extension",
+        tags=["catalog"],
+    )
+    def get(self, request):
+        try:
+            answer = filetypes.bronze_file_types()
+        except (lake.LakeUnavailable, lake.LakeReadError) as exc:
+            raise LakeUnreachable() from exc
+        return Response(FileTypesSerializer(answer).data)
 
 
 class DocumentPdfView(APIView):

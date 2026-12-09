@@ -586,6 +586,30 @@ paths:
         '400':
           description: A filter that cannot be read, half a point, or more than one
             place.
+  /api/catalog/file-types:
+    get:
+      operationId: catalog_file_types
+      description: |-
+        What kinds of files were uploaded: each extension's share of bronze.
+
+        Every file, the ones GoBase cannot read included, counted from bronze
+        itself (docs/adr/038). A shapefile and its parts count as one file.
+        Cached for a few minutes: listing bronze takes seconds.
+      summary: Uploaded files by extension
+      tags:
+      - catalog
+      security:
+      - jwtAuth: []
+      - apiKeyAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileTypes'
+          description: ''
+        '503':
+          description: The lake could not be reached.
   /api/catalog/passages:
     get:
       operationId: catalog_passages
@@ -2416,6 +2440,42 @@ components:
       - time_end
       - time_start
       - topic_path
+    FileType:
+      type: object
+      description: One extension and how many uploaded files carry it.
+      properties:
+        extension:
+          type: string
+          readOnly: true
+          description: Lower case, no dot, e.g. "pdf". "(none)" for no extension.
+        files:
+          type: integer
+          readOnly: true
+        share:
+          type: number
+          format: double
+          readOnly: true
+          description: Percent of all files, 0-100.
+      required:
+      - extension
+      - files
+      - share
+    FileTypes:
+      type: object
+      description: The uploaded files in bronze, by extension (docs/adr/038).
+      properties:
+        total:
+          type: integer
+          readOnly: true
+          description: Files counted; a shapefile and its parts count once.
+        types:
+          type: array
+          items:
+            $ref: '#/components/schemas/FileType'
+          readOnly: true
+      required:
+      - total
+      - types
     Health:
       type: object
       properties:

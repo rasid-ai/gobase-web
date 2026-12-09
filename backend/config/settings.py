@@ -288,6 +288,9 @@ LAKE_S3_URL_STYLE = env("LAKE_S3_URL_STYLE", "vhost")
 # scan — the measurements are in that file — so a bigger page mostly saves
 # round trips.
 LAKE_PAGE_SIZE = int(env("LAKE_PAGE_SIZE", "10000"))
+# Where the data platform keeps the files as they were uploaded (bronze). The
+# Assets page's file-type chart counts what is here (docs/adr/038).
+LAKE_BRONZE_URI = env("LAKE_BRONZE_URI", "s3://gobase/bronze")
 
 # --- rasters for desktop clients (docs/adr/022) ------------------------------
 # The ArcGIS Pro add-in reads a COG from the lake itself, with short-lived

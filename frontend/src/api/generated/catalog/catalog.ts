@@ -29,6 +29,7 @@ import type {
   CatalogSimilarAssetsParams,
   DatasetList,
   DocumentPassage,
+  FileTypes,
   Passages,
   SimilarAssets
 } from '../model';
@@ -932,6 +933,130 @@ export function useCatalogDatasetList<TData = Awaited<ReturnType<typeof catalogD
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getCatalogDatasetListQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type catalogFileTypesResponse200 = {
+  data: FileTypes
+  status: 200
+}
+
+export type catalogFileTypesResponse503 = {
+  data: void
+  status: 503
+}
+
+export type catalogFileTypesResponseSuccess = (catalogFileTypesResponse200) & {
+  headers: Headers;
+};
+export type catalogFileTypesResponseError = (catalogFileTypesResponse503) & {
+  headers: Headers;
+};
+
+export type catalogFileTypesResponse = (catalogFileTypesResponseSuccess | catalogFileTypesResponseError)
+
+export const getCatalogFileTypesUrl = () => {
+
+
+
+
+  return `/api/catalog/file-types`
+}
+
+/**
+ * What kinds of files were uploaded: each extension's share of bronze.
+ *
+ * Every file, the ones GoBase cannot read included, counted from bronze
+ * itself (docs/adr/038). A shapefile and its parts count as one file.
+ * Cached for a few minutes: listing bronze takes seconds.
+ * @summary Uploaded files by extension
+ */
+export const catalogFileTypes = async ( options?: Parameters<typeof httpClient>[1]): Promise<catalogFileTypesResponse> => {
+
+  return httpClient<catalogFileTypesResponse>(getCatalogFileTypesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getCatalogFileTypesQueryKey = () => {
+    return [
+    `/api/catalog/file-types`
+    ] as const;
+    }
+
+
+export const getCatalogFileTypesQueryOptions = <TData = Awaited<ReturnType<typeof catalogFileTypes>>, TError = void>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof catalogFileTypes>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getCatalogFileTypesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof catalogFileTypes>>> = ({ signal }) => catalogFileTypes({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof catalogFileTypes>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type CatalogFileTypesQueryResult = NonNullable<Awaited<ReturnType<typeof catalogFileTypes>>>
+export type CatalogFileTypesQueryError = void
+
+
+export function useCatalogFileTypes<TData = Awaited<ReturnType<typeof catalogFileTypes>>, TError = void>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof catalogFileTypes>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof catalogFileTypes>>,
+          TError,
+          Awaited<ReturnType<typeof catalogFileTypes>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useCatalogFileTypes<TData = Awaited<ReturnType<typeof catalogFileTypes>>, TError = void>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof catalogFileTypes>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof catalogFileTypes>>,
+          TError,
+          Awaited<ReturnType<typeof catalogFileTypes>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useCatalogFileTypes<TData = Awaited<ReturnType<typeof catalogFileTypes>>, TError = void>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof catalogFileTypes>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Uploaded files by extension
+ */
+
+export function useCatalogFileTypes<TData = Awaited<ReturnType<typeof catalogFileTypes>>, TError = void>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof catalogFileTypes>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getCatalogFileTypesQueryOptions(options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
