@@ -470,7 +470,8 @@ function MapWorkspace() {
         return
       }
       const assetId = reference.asset_id
-      if (reference.kind !== 'layer' || !assetId) return
+      // A count of 0 has nothing to draw (gobase-agent ADR-014).
+      if (reference.kind !== 'layer' || !assetId || reference.total === 0) return
       void queryClient
         .fetchQuery(getMapAssetDetailQueryOptions(assetId))
         .then((answer) => {
