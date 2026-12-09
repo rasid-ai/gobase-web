@@ -52,3 +52,18 @@ zoomed in, capped at 20 px:
 - dots: radius 3 px at zoom 6, 4 at 10, 8 at 14, still fading out from 14 to 15.5.
 
 The `halo` map token is gone with them.
+
+## Revision 3 (2026-12-09)
+
+Single dots were still too small to find. The dots now cluster
+(MapLibre GeoJSON source clustering, radius 50 px, up to zoom 14):
+
+- a cluster is one circle in the layer colour, see-through (65 %), sized by
+  how many shapes it holds: 12 px for 2, 18 for 10, 26 for 50, 32 for 200,
+  40 px from 1000;
+- a dot that is alone stays a 6–8 px dot;
+- clusters split as you zoom in, and everything fades out from zoom 14 to 15.5.
+
+This replaces the earlier "no clustering" rule. The chip count still matches
+the map: every shape is in exactly one cluster or dot. The cluster shows no
+number, because the offline basemap has no font files to draw text with.

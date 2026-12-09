@@ -794,8 +794,8 @@ const POINT_TYPES = ['Point', 'MultiPoint']
 
 /**
  * How a drawn layer looks, by zoom (docs/adr/037). Zoomed out, small shapes
- * vanish under a pixel, so every polygon and line also gets a dot, which
- * fades out between zoom 14 and 15.5 as the shapes become big enough to see.
+ * vanish under a pixel, so every polygon and line also gets a dot. Dots group
+ * into clusters sized by their count. They fade out between zoom 14 and 15.5 as the shapes become big enough to see.
  * Lines and outlines grow with the zoom, up to 20 px. No outline around them.
  */
 const MARKERS_GONE = 15.5
@@ -805,6 +805,32 @@ const markerFade: ExpressionSpecification = [
   ['zoom'],
   14,
   1,
+  MARKERS_GONE,
+  0,
+]
+// Circle size by how many shapes a cluster holds: 12 px for 2, 40 px from 1000.
+const clusterSize: ExpressionSpecification = [
+  'interpolate',
+  ['linear'],
+  ['get', 'point_count'],
+  2,
+  12,
+  10,
+  18,
+  50,
+  26,
+  200,
+  32,
+  1000,
+  40,
+]
+// Clusters are see-through, so the shapes under them still show.
+const clusterFade: ExpressionSpecification = [
+  'interpolate',
+  ['linear'],
+  ['zoom'],
+  14,
+  0.65,
   MARKERS_GONE,
   0,
 ]
@@ -891,15 +917,43 @@ function DrawnLayer({ layer, color }: { layer: ActiveLayer; color: string }) {
           }}
         />
       </Source>
-      <Source id={`dots-${layer.id}`} type="geojson" data={markers}>
+      {/*
+      One dot per polygon and line, grouped into clusters when zoomed out
+      (docs/adr/037): the more shapes in a cluster, the bigger its circle, up
+      to 40 px. Clusters split as you zoom in and are gone by zoom 15.5.
+      */}
+      <Source
+        id={`dots-${layer.id}`}
+        type="geojson"
+        data={markers}
+        cluster
+        clusterRadius={50}
+        clusterMaxZoom={14}
+      >
+        <Layer
+          id={`asset-${layer.id}-clusters`}
+          type="circle"
+          maxzoom={MARKERS_GONE}
+          filter={['has', 'point_count']}
+          layout={{ visibility }}
+          paint={{
+            'circle-color': color,
+            'circle-radius': clusterSize,
+            'circle-opacity': clusterFade,
+            'circle-stroke-color': color,
+            'circle-stroke-width': 2,
+            'circle-stroke-opacity': markerFade,
+          }}
+        />
         <Layer
           id={`asset-${layer.id}-markers`}
           type="circle"
           maxzoom={MARKERS_GONE}
+          filter={['!', ['has', 'point_count']]}
           layout={{ visibility }}
           paint={{
             'circle-color': color,
-            'circle-radius': ['interpolate', ['exponential', 1.5], ['zoom'], 6, 3, 10, 4, 14, 8],
+            'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, 6, 14, 8],
             'circle-opacity': markerFade,
           }}
         />
