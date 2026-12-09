@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import type { Feature, Geometry } from 'geojson'
-import type { StyleSpecification } from 'maplibre-gl'
+import type { ExpressionSpecification, StyleSpecification } from 'maplibre-gl'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Map, {
   Layer,
@@ -39,6 +39,7 @@ import {
 } from './layers'
 import { layerId } from './layerId'
 import { layerColors, useMapTokens } from './mapTokens'
+import { markerPoints } from './markers'
 import { PIN_IMAGE, PIN_PIXEL_RATIO, pinImage } from './pin'
 import { useAssetFeatures } from './useAssetFeatures'
 import { viewportOf, windowFor } from './view'
@@ -606,6 +607,7 @@ function MapWorkspace() {
               key={layer.id}
               layer={layer}
               color={colors.get(layer.id) ?? tokens.result}
+              halo={tokens.halo}
             />
           ))}
 
@@ -788,50 +790,117 @@ function ModeSwitch({ mode, onChange }: { mode: Mode; onChange: (mode: Mode) => 
  * MultiLineString features across the Dresden layers.
  */
 const AREA_TYPES = ['Polygon', 'MultiPolygon']
-const LINE_TYPES = ['LineString', 'MultiLineString', ...AREA_TYPES]
+const LINE_TYPES = ['LineString', 'MultiLineString']
 const POINT_TYPES = ['Point', 'MultiPoint']
 
-function DrawnLayer({ layer, color }: { layer: ActiveLayer; color: string }) {
+/**
+ * How a drawn layer looks, by zoom (docs/adr/037). Zoomed out, small shapes
+ * vanish under a pixel, so every polygon and line also gets a dot, which
+ * fades out between zoom 12 and 13.5 as the shapes become big enough to see.
+ * Lines are wider when zoomed out and sit on a casing in the page colour, so
+ * a road stays visible over the basemap's roads.
+ */
+const MARKERS_GONE = 13.5
+const markerFade: ExpressionSpecification = [
+  'interpolate',
+  ['linear'],
+  ['zoom'],
+  12,
+  1,
+  MARKERS_GONE,
+  0,
+]
+const roadWidth: ExpressionSpecification = [
+  'interpolate',
+  ['linear'],
+  ['zoom'],
+  6,
+  2.5,
+  12,
+  2,
+  16,
+  3,
+]
+
+function DrawnLayer({ layer, color, halo }: { layer: ActiveLayer; color: string; halo: string }) {
   // Only a shown layer reads. Hiding a layer is still a paint change and never
   // a fetch (docs/adr/008). Moving the map is a fetch, unless an area is drawn
   // — then the area is what is read, and moving changes nothing (docs/adr/014).
   const { features } = useAssetFeatures(layer.assetId, layer.visible, layer.scope)
   const data = useMemo(() => toFeatureCollection(features), [features])
+  const markers = useMemo(() => markerPoints(data), [data])
   const visibility = layer.visible ? 'visible' : 'none'
 
   return (
-    <Source id={`asset-${layer.id}`} type="geojson" data={data}>
-      <Layer
-        id={`asset-${layer.id}-fill`}
-        type="fill"
-        filter={['in', ['geometry-type'], ['literal', AREA_TYPES]]}
-        layout={{ visibility }}
-        paint={{ 'fill-color': color, 'fill-opacity': 0.25 }}
-      />
-      <Layer
-        id={`asset-${layer.id}-line`}
-        type="line"
-        // Lines and polygon outlines share this layer, which is why areas are
-        // in the list too.
-        filter={['in', ['geometry-type'], ['literal', LINE_TYPES]]}
-        layout={{ visibility }}
-        paint={{ 'line-color': color, 'line-width': 1.5 }}
-      />
-      <Layer
-        id={`asset-${layer.id}-point`}
-        type="symbol"
-        filter={['in', ['geometry-type'], ['literal', POINT_TYPES]]}
-        // A pin per point (pin.ts), its tip on the point. Every pin is drawn,
-        // overlapping or not: a count on the chip must match what is shown.
-        layout={{
-          visibility,
-          'icon-image': PIN_IMAGE,
-          'icon-anchor': 'bottom',
-          'icon-allow-overlap': true,
-          'icon-ignore-placement': true,
-          'icon-size': ['interpolate', ['linear'], ['zoom'], 8, 0.55, 14, 1],
-        }}
-      />
-    </Source>
+    <>
+      <Source id={`asset-${layer.id}`} type="geojson" data={data}>
+        <Layer
+          id={`asset-${layer.id}-fill`}
+          type="fill"
+          filter={['in', ['geometry-type'], ['literal', AREA_TYPES]]}
+          layout={{ visibility }}
+          paint={{
+            'fill-color': color,
+            // Stronger when zoomed out, so a large area still reads.
+            'fill-opacity': ['interpolate', ['linear'], ['zoom'], 10, 0.45, 15, 0.25],
+          }}
+        />
+        <Layer
+          id={`asset-${layer.id}-outline`}
+          type="line"
+          filter={['in', ['geometry-type'], ['literal', AREA_TYPES]]}
+          layout={{ visibility }}
+          paint={{ 'line-color': color, 'line-width': 1.5 }}
+        />
+        <Layer
+          id={`asset-${layer.id}-casing`}
+          type="line"
+          filter={['in', ['geometry-type'], ['literal', LINE_TYPES]]}
+          layout={{ visibility, 'line-cap': 'round', 'line-join': 'round' }}
+          paint={{
+            'line-color': halo,
+            'line-width': ['interpolate', ['linear'], ['zoom'], 6, 4.5, 12, 4, 16, 5],
+          }}
+        />
+        <Layer
+          id={`asset-${layer.id}-line`}
+          type="line"
+          filter={['in', ['geometry-type'], ['literal', LINE_TYPES]]}
+          layout={{ visibility, 'line-cap': 'round', 'line-join': 'round' }}
+          paint={{ 'line-color': color, 'line-width': roadWidth }}
+        />
+        <Layer
+          id={`asset-${layer.id}-point`}
+          type="symbol"
+          filter={['in', ['geometry-type'], ['literal', POINT_TYPES]]}
+          // A pin per point (pin.ts), its tip on the point. Every pin is drawn,
+          // overlapping or not: a count on the chip must match what is shown.
+          layout={{
+            visibility,
+            'icon-image': PIN_IMAGE,
+            'icon-anchor': 'bottom',
+            'icon-allow-overlap': true,
+            'icon-ignore-placement': true,
+            'icon-size': ['interpolate', ['linear'], ['zoom'], 8, 0.55, 14, 1],
+          }}
+        />
+      </Source>
+      <Source id={`dots-${layer.id}`} type="geojson" data={markers}>
+        <Layer
+          id={`asset-${layer.id}-markers`}
+          type="circle"
+          maxzoom={MARKERS_GONE}
+          layout={{ visibility }}
+          paint={{
+            'circle-color': color,
+            'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, 2.5, 12, 3.5],
+            'circle-stroke-color': halo,
+            'circle-stroke-width': 1,
+            'circle-opacity': markerFade,
+            'circle-stroke-opacity': markerFade,
+          }}
+        />
+      </Source>
+    </>
   )
 }

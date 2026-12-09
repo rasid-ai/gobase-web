@@ -350,6 +350,9 @@ describe('drawing a vector asset', () => {
 
     expect(await filterOf('fill')).toContain('MultiPolygon')
     expect(await filterOf('line')).toContain('MultiLineString')
+    // Zoomed out, every polygon and line also has a dot (docs/adr/037).
+    expect(await filterOf('outline')).toContain('MultiPolygon')
+    expect(document.querySelector(`[data-layer="asset-${ASSET_ID}-markers"]`)).toBeTruthy()
     expect(await filterOf('point')).toContain('MultiPoint')
   })
 
@@ -483,6 +486,9 @@ describe('managing drawn layers', () => {
     await waitFor(() => {
       const layer = document.querySelector(`[data-layer="asset-${ASSET_ID}-fill"]`)
       expect(layer?.getAttribute('data-visibility')).toBe('none')
+      // Hidden means its dots too.
+      const dots = document.querySelector(`[data-layer="asset-${ASSET_ID}-markers"]`)
+      expect(dots?.getAttribute('data-visibility')).toBe('none')
     })
     // Visibility is a paint concern, not a data one.
     expect(calls.filter((call) => call === DATA_URL).length).toBe(fetchesAfterDraw)

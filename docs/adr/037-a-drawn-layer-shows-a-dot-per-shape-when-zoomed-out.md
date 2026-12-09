@@ -1,0 +1,33 @@
+# ADR-037: A drawn layer shows a dot per shape when zoomed out
+
+**Status:** Accepted · 2026-12-09
+
+## Context
+
+A drawn layer of polygons or lines (buildings, roads) was hard to see when the
+map is zoomed out. Its style was the same at every zoom: a 25 % fill, 1.5 px
+lines, no casing. A building is 10–20 m across, smaller than a pixel below
+zoom 13, so MapLibre drew almost nothing. Points were fine: each is a pin.
+The map must still show every feature the layer's chip counts, so clustering
+or thinning was not an option.
+
+## Decision
+
+- **A dot per polygon and per line below zoom 13.5**, from a second GeoJSON
+  source computed in the browser (`features/workspace/markers.ts`: the centre
+  of a polygon's bounding box, the middle vertex of a line). The dots fade out
+  between zoom 12 and 13.5 as the shapes become big enough to see. Each dot has
+  a 1 px ring in the page colour (`--background`) so it stands out on any
+  basemap.
+- **Lines are wider when zoomed out** (2.5 px at zoom 6, 2 px at 12, 3 px at
+  16) and sit on a casing in the page colour, 2 px wider, so a road stays
+  visible over the basemap's roads. Polygon outlines keep 1.5 px.
+- **Polygon fill is stronger when zoomed out**: 45 % at zoom 10, 25 % from 15.
+- Hiding a layer hides its dots too: still only a paint change (docs/adr/008).
+
+## Consequences
+
+- Zoomed out, a dense layer reads as a density of dots, one per feature.
+- Loading is unchanged: a layer still reads at most its page budget and says
+  when it is truncated. Vector tiles would change that, and are a separate
+  decision.
