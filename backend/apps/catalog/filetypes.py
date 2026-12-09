@@ -4,6 +4,10 @@ Counted from the bronze files themselves, not from the catalog, because the
 catalog keeps the converted file (a vector's GeoParquet in silver), not the
 uploaded one, and never sees a file GoBase skips (docs/adr/038).
 
+Each file is also matched to the catalog: parsed, unparsed, or not
+catalogued (skipped or failed), so the chart shows what GoBase made of
+each type.
+
 A shapefile is one file: its parts (.shx, .dbf, .prj, ...) fold into the .shp
 beside them. Placeholders such as `.gitkeep` are not files anyone uploaded.
 """
@@ -15,6 +19,8 @@ from collections import Counter
 from django.conf import settings
 
 from apps.map import lake
+
+from . import kb
 
 # Parts of a shapefile, counted only when no .shp with the same name is beside them.
 SHAPEFILE_PARTS = {"shx", "dbf", "prj", "cpg", "sbn", "sbx", "qix", "fix", "xml", "qmd"}
@@ -34,10 +40,45 @@ def extension_of(name: str) -> str:
     return base.rsplit(".", 1)[-1].lower() if "." in base else NO_EXTENSION
 
 
-def count(files: list[str]) -> dict:
-    """`{total, types: [{extension, files, share}]}`, most files first."""
+def _catalog_keys(sources: list[tuple[str, str]]) -> tuple[set[str], set[str]]:
+    """From active catalog rows `(modality, source_uri)`: the bronze paths it read.
+
+    Silver keeps bronze's folders under a modality prefix (gobase
+    `orchestration/lib/mirror.py` `silver_key`). An unparsed file keeps its
+    whole name; anything else keeps its stem with a new suffix (`.parquet`,
+    `.bundle.zip`). So: `parsed` holds "folder/stem", `unparsed` "folder/name".
+    """
+    parsed: set[str] = set()
+    unparsed: set[str] = set()
+    for modality, uri in sources:
+        _, found, rest = uri.partition("/silver/")
+        if not found or "/" not in rest:
+            continue
+        rest = rest.split("/", 1)[1]  # drop the modality folder
+        if modality == "unparsed":
+            unparsed.add(rest)
+        else:
+            parsed.add(_stem(rest.removesuffix(".bundle.zip")))
+    return parsed, unparsed
+
+
+def _stem(path: str) -> str:
+    folder, _, name = path.rpartition("/")
+    name = name.rsplit(".", 1)[0] if "." in name.lstrip(".") else name
+    return f"{folder}/{name}" if folder else name
+
+
+def count(files: list[str], root: str = "", sources: list[tuple[str, str]] = ()) -> dict:
+    """`{total, parsed, unparsed, not_cataloged, types: [...]}`, most files first.
+
+    Each bronze file is **parsed** (the catalog holds what was made of it),
+    **unparsed** (catalogued as a file GoBase keeps but does not read), or
+    **not catalogued** (skipped, failed, or not processed yet).
+    """
+    parsed_keys, unparsed_keys = _catalog_keys(list(sources))
+    prefix = root.rstrip("/") + "/" if root else ""
     stems = {f.rsplit(".", 1)[0] for f in files if extension_of(f) == "shp"}
-    counts: Counter[str] = Counter()
+    counts: dict[str, Counter[str]] = {}
     for uri in files:
         if uri.endswith("/"):
             continue  # a folder marker
@@ -48,14 +89,35 @@ def count(files: list[str]) -> dict:
             stem = uri.rsplit(".", 1)[0]
             if stem in stems or stem.endswith(".shp"):  # `x.shp.xml` too
                 continue
-        counts[ext] += 1
-    total = sum(counts.values())
+        rel = uri[len(prefix) :] if prefix and uri.startswith(prefix) else uri
+        if rel in unparsed_keys:
+            state = "unparsed"
+        elif _stem(rel) in parsed_keys:
+            state = "parsed"
+        else:
+            state = "not_cataloged"
+        counts.setdefault(ext, Counter())[state] += 1
+    total = sum(sum(c.values()) for c in counts.values())
+    types = []
+    for ext, c in counts.items():
+        n = sum(c.values())
+        types.append(
+            {
+                "extension": ext,
+                "files": n,
+                "share": round(100 * n / total, 2),
+                "parsed": c["parsed"],
+                "unparsed": c["unparsed"],
+                "not_cataloged": c["not_cataloged"],
+            }
+        )
+    types.sort(key=lambda t: (-t["files"], t["extension"]))
     return {
         "total": total,
-        "types": [
-            {"extension": ext, "files": n, "share": round(100 * n / total, 2)}
-            for ext, n in sorted(counts.items(), key=lambda item: (-item[1], item[0]))
-        ],
+        "parsed": sum(t["parsed"] for t in types),
+        "unparsed": sum(t["unparsed"] for t in types),
+        "not_cataloged": sum(t["not_cataloged"] for t in types),
+        "types": types,
     }
 
 
@@ -65,7 +127,8 @@ def bronze_file_types() -> dict:
     with _lock:
         if _cached is not None and time.monotonic() - _cached[0] < CACHE_SECONDS:
             return _cached[1]
-        answer = count(lake.list_files(settings.LAKE_BRONZE_URI))
+        root = settings.LAKE_BRONZE_URI
+        answer = count(lake.list_files(root), root, kb.active_sources())
         _cached = (time.monotonic(), answer)
         return answer
 

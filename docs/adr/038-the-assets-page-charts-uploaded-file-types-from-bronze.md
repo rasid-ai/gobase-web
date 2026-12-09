@@ -39,3 +39,20 @@ GoBase skips has no row at all.
 - The numbers can be up to 5 minutes old.
 - What "supported" means is not shown: the chart counts uploads, whatever
   became of them.
+
+## Revision 1 (2026-12-09)
+
+- The dialog is now a panel that slides in from the right, over the Assets
+  page and under the app header (fixed, `max-w-xl`, full height, its own
+  scroll). It does not move the page. Esc or the X closes it.
+- Every type is listed; no "other" bar.
+- Each type's files are split by what GoBase made of them, matched against
+  the catalog's active rows (`kb.active_sources()`): **parsed** (green,
+  `--status-success`: a vector, raster or document row), **unparsed**
+  (orange, `--chart-4`: kept whole in `silver/unparsed`), and **not in the
+  catalog** (red, `--status-failed`: skipped, failed, or not run yet). Silver
+  keeps bronze's folders under a modality prefix (gobase `silver_key`), so an
+  unparsed file matches by its full path and any other by folder and stem.
+  Each row shows a full-width bar split into the three, with the percentages
+  in text, so colour is never the only signal; a legend at the top gives the
+  totals.

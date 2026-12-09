@@ -15,4 +15,10 @@ export interface FileType {
   readonly files: number;
   /** Percent of all files, 0-100. */
   readonly share: number;
+  /** Files the catalog holds as vector, raster or document. */
+  readonly parsed: number;
+  /** Files the catalog holds as unparsed: kept, not read. */
+  readonly unparsed: number;
+  /** Files with no active catalog row: skipped, failed or not yet run. */
+  readonly not_cataloged: number;
 }

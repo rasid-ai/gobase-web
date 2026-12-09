@@ -591,6 +591,15 @@ def document_pdf(asset_id) -> dict | None:
     return found[0]
 
 
+_ACTIVE_SOURCES = "SELECT modality, source_uri FROM assets WHERE status = 'active'"
+
+
+def active_sources() -> list[tuple[str, str]]:
+    """`(modality, source_uri)` of every active asset, for the file-type chart
+    (docs/adr/038). A few thousand short rows."""
+    return [(row["modality"], row["source_uri"]) for row in _rows(_ACTIVE_SOURCES, [])]
+
+
 def document_chunks_uri(asset_id) -> str | None:
     """The chunk table of an active document, or None if it has no passages to read.
 

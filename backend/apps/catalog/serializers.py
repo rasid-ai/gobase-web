@@ -479,6 +479,16 @@ class FileTypeSerializer(serializers.Serializer):
     )
     files = serializers.IntegerField(read_only=True)
     share = serializers.FloatField(read_only=True, help_text="Percent of all files, 0-100.")
+    parsed = serializers.IntegerField(
+        read_only=True, help_text="Files the catalog holds as vector, raster or document."
+    )
+    unparsed = serializers.IntegerField(
+        read_only=True, help_text="Files the catalog holds as unparsed: kept, not read."
+    )
+    not_cataloged = serializers.IntegerField(
+        read_only=True,
+        help_text="Files with no active catalog row: skipped, failed or not yet run.",
+    )
 
 
 class FileTypesSerializer(serializers.Serializer):
@@ -487,6 +497,9 @@ class FileTypesSerializer(serializers.Serializer):
     total = serializers.IntegerField(
         read_only=True, help_text="Files counted; a shapefile and its parts count once."
     )
+    parsed = serializers.IntegerField(read_only=True)
+    unparsed = serializers.IntegerField(read_only=True)
+    not_cataloged = serializers.IntegerField(read_only=True)
     types = FileTypeSerializer(many=True, read_only=True)
 
 

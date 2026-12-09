@@ -2456,10 +2456,26 @@ components:
           format: double
           readOnly: true
           description: Percent of all files, 0-100.
+        parsed:
+          type: integer
+          readOnly: true
+          description: Files the catalog holds as vector, raster or document.
+        unparsed:
+          type: integer
+          readOnly: true
+          description: 'Files the catalog holds as unparsed: kept, not read.'
+        not_cataloged:
+          type: integer
+          readOnly: true
+          description: 'Files with no active catalog row: skipped, failed or not yet
+            run.'
       required:
       - extension
       - files
+      - not_cataloged
+      - parsed
       - share
+      - unparsed
     FileTypes:
       type: object
       description: The uploaded files in bronze, by extension (docs/adr/038).
@@ -2468,14 +2484,26 @@ components:
           type: integer
           readOnly: true
           description: Files counted; a shapefile and its parts count once.
+        parsed:
+          type: integer
+          readOnly: true
+        unparsed:
+          type: integer
+          readOnly: true
+        not_cataloged:
+          type: integer
+          readOnly: true
         types:
           type: array
           items:
             $ref: '#/components/schemas/FileType'
           readOnly: true
       required:
+      - not_cataloged
+      - parsed
       - total
       - types
+      - unparsed
     Health:
       type: object
       properties:

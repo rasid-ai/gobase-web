@@ -902,41 +902,52 @@ describe('browsing by dataset', () => {
 
 describe('File types', () => {
   const FILE_TYPES = 'GET /api/catalog/file-types'
+  const type = (extension: string, parsed: number, unparsed: number, notCataloged: number) => ({
+    extension,
+    files: parsed + unparsed + notCataloged,
+    share: 0,
+    parsed,
+    unparsed,
+    not_cataloged: notCataloged,
+  })
   const types = [
-    { extension: 'shp', files: 30, share: 60 },
-    { extension: 'pdf', files: 10, share: 20 },
-    { extension: '(none)', files: 5, share: 10 },
-    ...Array.from({ length: 12 }, (_, index) => ({
-      extension: `x${index}`,
-      files: 1,
-      share: 0.83,
-    })),
+    type('shp', 28, 0, 2),
+    type('pdf', 8, 0, 2),
+    type('md', 0, 4, 0),
+    type('(none)', 0, 0, 1),
+    ...Array.from({ length: 12 }, (_, index) => type(`x${index}`, 0, 1, 0)),
   ]
+  const body = { total: 57, parsed: 36, unparsed: 16, not_cataloged: 5, types }
 
-  it('opens a bar chart of every uploaded file type, small ones grouped', async () => {
+  it('slides in a panel listing every type, split by what became of its files', async () => {
     const { calls } = mockFetch({
       ...session(),
       [FIRST_PAGE]: { status: 200, body: page() },
-      [FILE_TYPES]: { status: 200, body: { total: 50, types } },
+      [FILE_TYPES]: { status: 200, body },
     })
     const user = userEvent.setup()
     await openAssets()
-    // Nothing is counted until the chart is asked for.
+    // Nothing is counted until the panel is asked for.
     expect(calls.some((call) => call.startsWith(FILE_TYPES))).toBe(false)
 
     await user.click(screen.getByRole('button', { name: /file types/i }))
 
-    const chart = await screen.findByRole('list', { name: /share of files by type/i })
-    const rows = within(chart).getAllByRole('listitem')
-    // 12 named bars, then the 3 smallest as one.
-    expect(rows).toHaveLength(13)
+    const panel = screen.getByRole('dialog', { name: /uploaded files by type/i })
+    const list = await within(panel).findByRole('list', { name: /files by type/i })
+    const rows = within(list).getAllByRole('listitem')
+    // Every type: no "other" bar.
+    expect(rows).toHaveLength(16)
     expect(rows[0]).toHaveTextContent('.shp')
-    expect(rows[0]).toHaveTextContent('60%')
-    expect(rows[2]).toHaveTextContent('no extension')
-    expect(rows[12]).toHaveTextContent('other (3 types)')
-    expect(rows[12]).toHaveTextContent('2.5%')
-    expect(rows[1]).toHaveTextContent('10')
-    expect(screen.getByText('50 files')).toBeInTheDocument()
+    expect(rows[0]).toHaveTextContent('parsed 93%')
+    expect(rows[0]).toHaveTextContent('not in the catalog 6.7%')
+    expect(rows[2]).toHaveTextContent('unparsed 100%')
+    expect(rows[3]).toHaveTextContent('no extension')
+    expect(rows[0].querySelector('[data-state="parsed"]')).toBeTruthy()
+    expect(rows[2].querySelector('[data-state="parsed"]')).toBeNull()
+    expect(within(panel).getByText('57 files')).toBeInTheDocument()
+
+    await user.keyboard('{Escape}')
+    expect(panel).toHaveAttribute('aria-hidden', 'true')
   })
 
   it('says so when the files cannot be counted', async () => {

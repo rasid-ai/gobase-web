@@ -269,12 +269,17 @@ nowhere to go.
 
 ## File types
 
-A **File types** button in the header opens a chart of what was uploaded: one
-bar per file extension, with its share of all files in percent (the exact
-count shows on hover). It counts every file in bronze, the files as they were
-uploaded, including the types GoBase does not read. A shapefile and its parts
-(.shx, .dbf, .prj, ...) count as one file. The 12 largest types are named; the
-rest are one "other" bar. The numbers come from `GET /api/catalog/file-types`
+A **File types** button in the header opens a panel that slides in from the
+right, over the page and under the app header; it scrolls, and Esc or X
+closes it. It lists every file extension in bronze (the files as uploaded,
+including the types GoBase does not read), with its count and share of all
+files. A shapefile and its parts (.shx, .dbf, .prj, ...) count as one file.
+
+Each type has a bar split by what GoBase made of its files: **parsed** (green:
+in the catalog as vector, raster or document), **unparsed** (orange: in the
+catalog, kept but not read) and **not in the catalog** (red: skipped, failed,
+or not run yet), with each part's percentage written under it. A legend at the
+top gives the three totals. The numbers come from `GET /api/catalog/file-types`
 and can be up to 5 minutes old (docs/adr/038).
 
-Not built: filtering the chart by dataset, or by what GoBase made of each type.
+Not built: filtering by dataset, or listing which files of a type failed.

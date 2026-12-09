@@ -13,5 +13,8 @@ import type { FileType } from './fileType';
 export interface FileTypes {
   /** Files counted; a shapefile and its parts count once. */
   readonly total: number;
+  readonly parsed: number;
+  readonly unparsed: number;
+  readonly not_cataloged: number;
   readonly types: readonly FileType[];
 }
