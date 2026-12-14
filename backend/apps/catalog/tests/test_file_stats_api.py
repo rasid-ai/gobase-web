@@ -108,6 +108,11 @@ def test_returns_the_newest_stats_grouped(as_viewer, saved):
             "convert",
             "No layer could be read",
         ),
+        (
+            "no bbox in footer and no bbox column statistics; extent unknown without a scan",
+            "catalog",
+            "The layer is empty or has no location",
+        ),
         ("something odd", "catalog", "Could not be catalogued"),
         (None, "convert", "Could not be read"),
     ],

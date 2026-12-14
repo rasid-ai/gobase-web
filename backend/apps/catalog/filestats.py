@@ -20,6 +20,7 @@ _LABELS = (
         r"ConnectError|ConnectionError|Connection refused|Max retries|unreachable",
         "A service could not be reached",
     ),
+    (r"no bbox|extent unknown|empty geometry", "The layer is empty or has no location"),
     (r"same silver key", "Two files with the same name"),
     (r"no layer could be read", "No layer could be read"),
     (r"could not trash", "Could not be moved to trash"),
