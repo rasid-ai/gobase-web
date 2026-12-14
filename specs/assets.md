@@ -267,19 +267,43 @@ nowhere to go.
 - **Highlighting the matching words in a passage's text.** The match is by
   meaning, and the index does not say which words carried it.
 
-## File types
+## File stats
 
-A **File types** button in the header opens a panel that slides in from the
+A **File stats** button in the header opens a panel that slides in from the
 right, over the page and under the app header; it scrolls, and Esc or X
-closes it. It lists every file extension in bronze (the files as uploaded,
-including the types GoBase does not read), with its count and share of all
-files. A shapefile and its parts (.shx, .dbf, .prj, ...) count as one file.
+closes it. It answers one question: how much of the uploaded data can the
+agent read, and why can it not read the rest? (docs/adr/039)
 
-Each type has a bar split by what GoBase made of its files: **parsed** (green:
-in the catalog as vector, raster or document), **unparsed** (orange: in the
-catalog, kept but not read) and **not in the catalog** (red: skipped, failed,
-or not run yet), with each part's percentage written under it. A legend at the
-top gives the three totals. The numbers come from `GET /api/catalog/file-types`
-and can be up to 5 minutes old (docs/adr/038).
+- **The headline** says "The agent can read 62% of your files", with the
+  counts under it. **Files | Size** switches every number between file
+  counts and bytes.
+- **One bar** splits all files into four states, with a legend giving each
+  one's count and share:
+  - **Readable**: the agent can read the content.
+  - **Not supported yet**: kept, but not read. Each file type says why.
+  - **Failed**: a step hit an error.
+  - **Waiting for a run**: supported, but no run has finished it yet.
 
-Not built: filtering by dataset, or listing which files of a type failed.
+  Clicking a state in the legend narrows every view to it.
+- **Tabs:** Categories (geospatial vectors, rasters, documents, images,
+  audio, video, tabular data, CAD drawings, other), File types, Datasets,
+  and Failed files.
+  - **Bars** draw one bar per row, largest first. **Count** makes a bar's
+    length its size, to compare volume. **%** makes every bar full width,
+    to compare how readable each one is.
+  - **Pies** draw one ring per row (the 12 largest), with its readable
+    share under it.
+  - Opening a category shows its file types.
+- **Failed files** are grouped by a plain reason ("The GPU ran out of
+  memory", "No coordinate system"). Opening a reason lists its files, 50
+  at a time, with the step that failed and the error as logged.
+- **Helper files** (a shapefile's .dbf, the files inside a .gdb folder) are
+  not counted as files. One line at the bottom gives their number.
+
+The numbers are made by the data platform after each run and read from
+`GET /api/catalog/file-stats`, so the panel opens at once. They are as of
+the last run, and the panel says when that was and how the run ended. A file
+uploaded since then appears after the next run. Before the first stats, the
+panel says so.
+
+Not built: opening the files of a row in the asset list.

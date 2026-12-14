@@ -6,7 +6,7 @@ from .views import (
     DocumentPageView,
     DocumentPassageView,
     DocumentPdfView,
-    FileTypesView,
+    FileStatsView,
     PassagesView,
     SimilarAssetsView,
 )
@@ -29,7 +29,7 @@ urlpatterns = [
         name="document-passage",
     ),
     path("datasets", DatasetListView.as_view(), name="dataset-list"),
-    path("file-types", FileTypesView.as_view(), name="file-types"),
+    path("file-stats", FileStatsView.as_view(), name="file-stats"),
     # Not under assets/: the resource is passages, grouped by the document
     # they are in; assets/similar stays the card search (docs/adr/020).
     path("passages", PassagesView.as_view(), name="passages"),

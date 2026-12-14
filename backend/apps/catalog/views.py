@@ -17,7 +17,7 @@ from rest_framework.views import APIView
 from apps.map import lake
 from apps.map.http import LakeFailed, LakeUnreachable, cacheable
 
-from . import chunks, filetypes, godoc, kb, pages, passages
+from . import chunks, filestats, godoc, kb, pages, passages
 from .serializers import (
     CHUNK_ID_PATTERN,
     AssetListQuerySerializer,
@@ -26,7 +26,7 @@ from .serializers import (
     DatasetListSerializer,
     DocumentPageQuerySerializer,
     DocumentPassageSerializer,
-    FileTypesSerializer,
+    FileStatsSerializer,
     PassagesQuerySerializer,
     PassagesSerializer,
     SimilarAssetsQuerySerializer,
@@ -114,29 +114,28 @@ class DatasetListView(APIView):
         return Response(DatasetListSerializer({"results": datasets}).data)
 
 
-class FileTypesView(APIView):
-    """What kinds of files were uploaded: each extension's share of bronze.
+class FileStatsView(APIView):
+    """What the agent can read of the uploaded files (docs/adr/039).
 
-    Every file, the ones GoBase cannot read included, counted from bronze
-    itself (docs/adr/038). A shapefile and its parts count as one file.
-    Cached for a few minutes: listing bronze takes seconds.
+    The data platform counts every file in bronze after each run and saves
+    the answer in the `file_stats` table; this reads its newest row, so the
+    panel opens at once. Nothing here lists the lake.
     """
 
     @extend_schema(
         responses={
-            200: FileTypesSerializer,
-            503: OpenApiResponse(description="The lake could not be reached."),
+            200: FileStatsSerializer,
+            404: OpenApiResponse(description="No stats yet: they are made after the next run."),
         },
-        operation_id="catalog_file_types",
-        summary="Uploaded files by extension",
+        operation_id="catalog_file_stats",
+        summary="What the agent can read, by category, type and dataset",
         tags=["catalog"],
     )
     def get(self, request):
-        try:
-            answer = filetypes.bronze_file_types()
-        except (lake.LakeUnavailable, lake.LakeReadError) as exc:
-            raise LakeUnreachable() from exc
-        return Response(FileTypesSerializer(answer).data)
+        found = kb.file_stats()
+        if found is None:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+        return Response(FileStatsSerializer(filestats.shape(found)).data)
 
 
 class DocumentPdfView(APIView):

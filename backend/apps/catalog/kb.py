@@ -591,13 +591,21 @@ def document_pdf(asset_id) -> dict | None:
     return found[0]
 
 
-_ACTIVE_SOURCES = "SELECT modality, source_uri FROM assets WHERE status = 'active'"
+_FILE_STATS_TABLE = "SELECT to_regclass('file_stats') IS NOT NULL AS made"
+_FILE_STATS = """
+    SELECT made_at, run_id, run_status, payload FROM file_stats
+    ORDER BY id DESC LIMIT 1
+"""
 
 
-def active_sources() -> list[tuple[str, str]]:
-    """`(modality, source_uri)` of every active asset, for the file-type chart
-    (docs/adr/038). A few thousand short rows."""
-    return [(row["modality"], row["source_uri"]) for row in _rows(_ACTIVE_SOURCES, [])]
+def file_stats() -> dict | None:
+    """The newest file stats the data platform saved after a run, or None
+    before the first one (docs/adr/039). The table appears with the first
+    stats, so its absence is not an error."""
+    if not _rows(_FILE_STATS_TABLE, [])[0]["made"]:
+        return None
+    found = _rows(_FILE_STATS, [])
+    return found[0] if found else None
 
 
 def document_chunks_uri(asset_id) -> str | None:

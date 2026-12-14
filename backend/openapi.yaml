@@ -586,16 +586,16 @@ paths:
         '400':
           description: A filter that cannot be read, half a point, or more than one
             place.
-  /api/catalog/file-types:
+  /api/catalog/file-stats:
     get:
-      operationId: catalog_file_types
+      operationId: catalog_file_stats
       description: |-
-        What kinds of files were uploaded: each extension's share of bronze.
+        What the agent can read of the uploaded files (docs/adr/039).
 
-        Every file, the ones GoBase cannot read included, counted from bronze
-        itself (docs/adr/038). A shapefile and its parts count as one file.
-        Cached for a few minutes: listing bronze takes seconds.
-      summary: Uploaded files by extension
+        The data platform counts every file in bronze after each run and saves
+        the answer in the `file_stats` table; this reads its newest row, so the
+        panel opens at once. Nothing here lists the lake.
+      summary: What the agent can read, by category, type and dataset
       tags:
       - catalog
       security:
@@ -606,10 +606,10 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/FileTypes'
+                $ref: '#/components/schemas/FileStats'
           description: ''
-        '503':
-          description: The lake could not be reached.
+        '404':
+          description: 'No stats yet: they are made after the next run.'
   /api/catalog/passages:
     get:
       operationId: catalog_passages
@@ -1836,6 +1836,28 @@ components:
       - asset_id
       - sample
       - total
+    CategoryEnum:
+      enum:
+      - vectors
+      - rasters
+      - documents
+      - images
+      - audio
+      - video
+      - tabular
+      - cad
+      - other
+      type: string
+      description: |-
+        * `vectors` - vectors
+        * `rasters` - rasters
+        * `documents` - documents
+        * `images` - images
+        * `audio` - audio
+        * `video` - video
+        * `tabular` - tabular
+        * `cad` - cad
+        * `other` - other
     ChangePasswordRequest:
       type: object
       properties:
@@ -2440,70 +2462,239 @@ components:
       - time_end
       - time_start
       - topic_path
-    FileType:
+    FileStateCounts:
       type: object
-      description: One extension and how many uploaded files carry it.
+      description: 'One number per state: how many files (or bytes) are in it.'
       properties:
+        readable:
+          type: integer
+          readOnly: true
+          description: The agent can read the content.
+        not_supported:
+          type: integer
+          readOnly: true
+          description: Kept, but GoBase cannot read this type yet.
+        failed:
+          type: integer
+          readOnly: true
+          description: A step hit an error.
+        waiting:
+          type: integer
+          readOnly: true
+          description: Supported, but no run has finished it yet.
+      required:
+      - failed
+      - not_supported
+      - readable
+      - waiting
+    FileStats:
+      type: object
+      description: |-
+        What the agent can read of the uploaded files, saved after the last run
+        (docs/adr/039). Rows come largest first.
+      properties:
+        made_at:
+          type: string
+          format: date-time
+          readOnly: true
+          description: When the stats were made.
+        run_id:
+          type: string
+          readOnly: true
+          nullable: true
+          description: The Dagster run they were made after.
+        run_status:
+          readOnly: true
+          nullable: true
+          description: |-
+            How that run ended. Null when the stats were made by hand.
+
+            * `success` - success
+            * `failure` - failure
+            * `canceled` - canceled
+          oneOf:
+          - $ref: '#/components/schemas/RunStatusEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        totals:
+          allOf:
+          - $ref: '#/components/schemas/FileStatsTotals'
+          readOnly: true
+        categories:
+          type: array
+          items:
+            $ref: '#/components/schemas/FileStatsRow'
+          readOnly: true
+        file_types:
+          type: array
+          items:
+            $ref: '#/components/schemas/FileStatsRow'
+          readOnly: true
+        datasets:
+          type: array
+          items:
+            $ref: '#/components/schemas/FileStatsRow'
+          readOnly: true
+        notes:
+          type: object
+          additionalProperties:
+            type: string
+          readOnly: true
+          description: 'Per extension: why files of that type are not read.'
+        helper_files:
+          allOf:
+          - $ref: '#/components/schemas/FileStatsHelper'
+          readOnly: true
+          description: Parts of other files (.dbf, .tfw, files inside a .gdb). Not
+            counted as files.
+        failures:
+          type: array
+          items:
+            $ref: '#/components/schemas/FileStatsFailure'
+          readOnly: true
+          description: The failed files, up to 5,000.
+        failure_labels:
+          type: array
+          items:
+            $ref: '#/components/schemas/FileStatsLabel'
+          readOnly: true
+          description: How many listed failures carry each label.
+        failures_total:
+          type: integer
+          readOnly: true
+      required:
+      - categories
+      - datasets
+      - failure_labels
+      - failures
+      - failures_total
+      - file_types
+      - helper_files
+      - made_at
+      - notes
+      - run_id
+      - run_status
+      - totals
+    FileStatsFailure:
+      type: object
+      description: One file that failed, and why.
+      properties:
+        path:
+          type: string
+          readOnly: true
+          description: Its path in bronze.
+        category:
+          allOf:
+          - $ref: '#/components/schemas/CategoryEnum'
+          readOnly: true
         extension:
           type: string
           readOnly: true
-          description: Lower case, no dot, e.g. "pdf". "(none)" for no extension.
+        dataset:
+          type: string
+          readOnly: true
+        step:
+          allOf:
+          - $ref: '#/components/schemas/StepEnum'
+          readOnly: true
+          description: |-
+            convert: making the readable copy. catalog: reading that copy into the catalog.
+
+            * `convert` - convert
+            * `catalog` - catalog
+        label:
+          type: string
+          readOnly: true
+          description: The error in plain words, e.g. "The GPU ran out of memory".
+        reason:
+          type: string
+          readOnly: true
+          description: The error, as the step logged it.
+      required:
+      - category
+      - dataset
+      - extension
+      - label
+      - path
+      - reason
+      - step
+    FileStatsHelper:
+      type: object
+      properties:
         files:
           type: integer
           readOnly: true
-        share:
-          type: number
-          format: double
-          readOnly: true
-          description: Percent of all files, 0-100.
-        parsed:
+        bytes:
           type: integer
           readOnly: true
-          description: Files the catalog holds as vector, raster or document.
-        unparsed:
-          type: integer
-          readOnly: true
-          description: 'Files the catalog holds as unparsed: kept, not read.'
-        not_cataloged:
-          type: integer
-          readOnly: true
-          description: 'Files with no active catalog row: skipped, failed or not yet
-            run.'
       required:
-      - extension
+      - bytes
       - files
-      - not_cataloged
-      - parsed
-      - share
-      - unparsed
-    FileTypes:
+    FileStatsLabel:
       type: object
-      description: The uploaded files in bronze, by extension (docs/adr/038).
       properties:
-        total:
-          type: integer
+        label:
+          type: string
           readOnly: true
-          description: Files counted; a shapefile and its parts count once.
-        parsed:
+        files:
           type: integer
-          readOnly: true
-        unparsed:
-          type: integer
-          readOnly: true
-        not_cataloged:
-          type: integer
-          readOnly: true
-        types:
-          type: array
-          items:
-            $ref: '#/components/schemas/FileType'
           readOnly: true
       required:
-      - not_cataloged
-      - parsed
-      - total
-      - types
-      - unparsed
+      - files
+      - label
+    FileStatsRow:
+      type: object
+      description: One category, file type or dataset, split by state.
+      properties:
+        name:
+          type: string
+          readOnly: true
+          description: A category ("vectors"), an extension without the dot ("pdf"),
+            or a dataset.
+        category:
+          readOnly: true
+          nullable: true
+          description: |-
+            For a file type: the category it is counted in. Null otherwise.
+
+            * `vectors` - vectors
+            * `rasters` - rasters
+            * `documents` - documents
+            * `images` - images
+            * `audio` - audio
+            * `video` - video
+            * `tabular` - tabular
+            * `cad` - cad
+            * `other` - other
+          oneOf:
+          - $ref: '#/components/schemas/CategoryEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        files:
+          allOf:
+          - $ref: '#/components/schemas/FileStateCounts'
+          readOnly: true
+        bytes:
+          allOf:
+          - $ref: '#/components/schemas/FileStateCounts'
+          readOnly: true
+      required:
+      - bytes
+      - category
+      - files
+      - name
+    FileStatsTotals:
+      type: object
+      properties:
+        files:
+          allOf:
+          - $ref: '#/components/schemas/FileStateCounts'
+          readOnly: true
+        bytes:
+          allOf:
+          - $ref: '#/components/schemas/FileStateCounts'
+          readOnly: true
+      required:
+      - bytes
+      - files
     Health:
       type: object
       properties:
@@ -2633,6 +2824,9 @@ components:
       required:
       - role
       - username
+    NullEnum:
+      enum:
+      - null
     Passage:
       type: object
       description: One passage of a document that matched the question.
@@ -3156,6 +3350,16 @@ components:
       - events
       - has_more
       - next_cursor
+    RunStatusEnum:
+      enum:
+      - success
+      - failure
+      - canceled
+      type: string
+      description: |-
+        * `success` - success
+        * `failure` - failure
+        * `canceled` - canceled
     RunStep:
       type: object
       description: |-
@@ -3330,6 +3534,14 @@ components:
       required:
       - embedder
       - results
+    StepEnum:
+      enum:
+      - convert
+      - catalog
+      type: string
+      description: |-
+        * `convert` - convert
+        * `catalog` - catalog
     Trigger:
       type: object
       description: |-
