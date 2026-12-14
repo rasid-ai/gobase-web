@@ -285,10 +285,15 @@ agent read, and why can it not read the rest? (docs/adr/039)
   - **Waiting for a run**: supported, but no run has finished it yet.
 
   Clicking a state in the legend narrows every view to it.
-- **Tabs:** Categories (geospatial vectors, rasters, documents, images,
-  audio, video, tabular data, CAD drawings, other), File types, Datasets,
-  and Failed files.
-  - **Bars** draw one bar per row, largest first. **Count** makes a bar's
+- **Tabs:** Categories, File types, Datasets, and Failed files.
+  - **Categories always come in one fixed order**, never sorted by size:
+    geospatial vectors, geospatial rasters, images, documents, audio,
+    video, tabular data, CAD drawings, other. Only categories with files
+    are shown. Focusing a state does not reorder them.
+  - **File types** are grouped under their category, in that same order,
+    with the largest type first inside each group.
+  - **Datasets** are listed largest first.
+  - **Bars** draw one bar per row. **Count** makes a bar's
     length its size, to compare volume. **%** makes every bar full width,
     to compare how readable each one is.
   - **Pies** draw one ring per row (the 12 largest), with its readable
@@ -297,8 +302,11 @@ agent read, and why can it not read the rest? (docs/adr/039)
 - **Failed files** are grouped by a plain reason ("The GPU ran out of
   memory", "No coordinate system"). Opening a reason lists its files, 50
   at a time, with the step that failed and the error as logged.
-- **Helper files** (a shapefile's .dbf, the files inside a .gdb folder) are
-  not counted as files. One line at the bottom gives their number.
+- **Helper files** (a shapefile's .dbf, a GeoPackage's journal) are not
+  counted as files. One line at the bottom gives their number.
+- **A file geodatabase** (a `.gdb` folder) counts as one file under
+  Geospatial vectors, as Not supported yet. GoBase does not read it yet,
+  and the files inside it are never counted on their own.
 
 The numbers are made by the data platform after each run and read from
 `GET /api/catalog/file-stats`, so the panel opens at once. They are as of

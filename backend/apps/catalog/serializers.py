@@ -471,11 +471,12 @@ class DatasetListSerializer(serializers.Serializer):
     results = DatasetSerializer(many=True, read_only=True)
 
 
+# The fixed order every view shows, never sorted by size (docs/adr/039).
 FILE_CATEGORIES = (
     "vectors",
     "rasters",
-    "documents",
     "images",
+    "documents",
     "audio",
     "video",
     "tabular",

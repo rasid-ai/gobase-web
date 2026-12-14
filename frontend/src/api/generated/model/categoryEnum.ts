@@ -9,8 +9,8 @@
 /**
  * * `vectors` - vectors
  * * `rasters` - rasters
- * * `documents` - documents
  * * `images` - images
+ * * `documents` - documents
  * * `audio` - audio
  * * `video` - video
  * * `tabular` - tabular
@@ -23,8 +23,8 @@ export type CategoryEnum = typeof CategoryEnum[keyof typeof CategoryEnum];
 export const CategoryEnum = {
   vectors: 'vectors',
   rasters: 'rasters',
-  documents: 'documents',
   images: 'images',
+  documents: 'documents',
   audio: 'audio',
   video: 'video',
   tabular: 'tabular',

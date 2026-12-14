@@ -224,6 +224,7 @@ function Rows({
   focus,
   notes,
   nested = false,
+  showCategory = true,
   children,
 }: {
   rows: readonly FileStatsRow[]
@@ -233,11 +234,16 @@ function Rows({
   focus: State | null
   notes: Record<string, string>
   nested?: boolean
+  showCategory?: boolean
   children?: (row: FileStatsRow) => React.ReactNode
 }) {
   const [open, setOpen] = useState<string | null>(null)
   const shown = focus ? rows.filter((row) => row[measure][focus] > 0) : rows
-  const ordered = focus ? [...shown].sort((a, b) => b[measure][focus] - a[measure][focus]) : shown
+  // Categories keep the API's fixed order; other rows may re-sort by the focused state.
+  const ordered =
+    focus && tab !== 'categories'
+      ? [...shown].sort((a, b) => b[measure][focus] - a[measure][focus])
+      : shown
   const largest = Math.max(1, ...ordered.map((row) => sum(row[measure])))
   if (ordered.length === 0)
     return <p className="py-3 text-sm text-muted-foreground">Nothing here in this state.</p>
@@ -278,7 +284,7 @@ function Rows({
                 )}
               >
                 {rowName(row, tab)}
-                {tab === 'file_types' && !nested && row.category && (
+                {tab === 'file_types' && !nested && showCategory && row.category && (
                   <span className="ml-2 font-sans text-xs text-muted-foreground">
                     {CATEGORY[row.category]}
                   </span>
@@ -437,6 +443,52 @@ function Failures({ stats }: { stats: Stats }) {
   )
 }
 
+/** The File types tab: types under their category, categories in the API's
+ * fixed order, the largest type first inside each. */
+function TypesByCategory({
+  stats,
+  measure,
+  scaleMode,
+  focus,
+}: {
+  stats: Stats
+  measure: Measure
+  scaleMode: 'count' | 'percent'
+  focus: State | null
+}) {
+  const notes = stats.notes as Record<string, string>
+  const groups = stats.categories
+    .map((category) => ({
+      name: category.name,
+      types: stats.file_types.filter(
+        (type) => type.category === category.name && (!focus || type[measure][focus] > 0),
+      ),
+    }))
+    .filter((group) => group.types.length > 0)
+  if (groups.length === 0)
+    return <p className="py-3 text-sm text-muted-foreground">Nothing here in this state.</p>
+  return (
+    <div className="flex flex-col gap-4">
+      {groups.map((group) => (
+        <section key={group.name} aria-label={CATEGORY[group.name] ?? group.name}>
+          <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+            {CATEGORY[group.name] ?? group.name}
+          </h3>
+          <Rows
+            rows={group.types}
+            tab="file_types"
+            measure={measure}
+            scaleMode={scaleMode}
+            focus={focus}
+            notes={notes}
+            showCategory={false}
+          />
+        </section>
+      ))}
+    </div>
+  )
+}
+
 function Body({ stats }: { stats: Stats }) {
   const [measure, setMeasure] = useState<Measure>('files')
   const [tab, setTab] = useState<Tab>('categories')
@@ -571,6 +623,8 @@ function Body({ stats }: { stats: Stats }) {
           </div>
           {view === 'pies' ? (
             <Pies rows={rows} tab={tab} measure={measure} focus={focus} />
+          ) : tab === 'file_types' ? (
+            <TypesByCategory stats={stats} measure={measure} scaleMode={scaleMode} focus={focus} />
           ) : (
             <Rows
               rows={rows}
@@ -601,7 +655,7 @@ function Body({ stats }: { stats: Stats }) {
       <p className="border-t border-border pt-3 text-xs text-muted-foreground">
         Not counted: {stats.helper_files.files.toLocaleString()} helper files (
         {size(stats.helper_files.bytes)}). They are parts of another file, like a shapefile&apos;s
-        .dbf or the files inside a .gdb folder.
+        .dbf. A .gdb folder counts as one file.
       </p>
     </div>
   )

@@ -19,8 +19,8 @@ export interface FileStatsRow {
      *
      * * `vectors` - vectors
      * * `rasters` - rasters
-     * * `documents` - documents
      * * `images` - images
+     * * `documents` - documents
      * * `audio` - audio
      * * `video` - video
      * * `tabular` - tabular

@@ -1840,8 +1840,8 @@ components:
       enum:
       - vectors
       - rasters
-      - documents
       - images
+      - documents
       - audio
       - video
       - tabular
@@ -1851,8 +1851,8 @@ components:
       description: |-
         * `vectors` - vectors
         * `rasters` - rasters
-        * `documents` - documents
         * `images` - images
+        * `documents` - documents
         * `audio` - audio
         * `video` - video
         * `tabular` - tabular
@@ -2658,8 +2658,8 @@ components:
 
             * `vectors` - vectors
             * `rasters` - rasters
-            * `documents` - documents
             * `images` - images
+            * `documents` - documents
             * `audio` - audio
             * `video` - video
             * `tabular` - tabular

@@ -59,3 +59,16 @@ run, and it did not know which files GoBase skips on purpose.
   the data platform, as every `kb` table is.
 - Up to 5,000 failed files are listed one by one; the total is always
   given.
+
+## Revision, 2026-12-14
+
+- **Fixed category order.** Categories always come in this order, in
+  the API and in every view: geospatial vectors, geospatial rasters,
+  images, documents, audio, video, tabular data, CAD drawings, other.
+  They are never sorted by size, so each keeps its place from one run
+  to the next. File types are grouped under their category in the same
+  order, largest first inside each group. Datasets stay largest first.
+- **A `.gdb` folder is one file, not read yet.** The data platform does
+  not read file geodatabases for now. A `.gdb` counts as one Not
+  supported yet file under Geospatial vectors; its internal files are
+  not counted.

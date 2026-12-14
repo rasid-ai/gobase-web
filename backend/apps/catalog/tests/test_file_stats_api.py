@@ -124,3 +124,22 @@ def test_errors_get_plain_labels(reason, step, expected):
 def test_no_stats_yet_is_404(as_viewer, monkeypatch):
     monkeypatch.setattr(kb, "file_stats", lambda: None)
     assert as_viewer.get(URL).status_code == 404
+
+
+def test_categories_keep_a_fixed_order_whatever_their_size():
+    """Vectors, rasters, images, documents...: never re-sorted by size, and
+    a category with no files is left out. File types stay largest first."""
+    groups = [
+        {"category": c, "extension": e, "dataset": "d", "state": "readable", "files": n, "bytes": n}
+        for c, e, n in (
+            ("documents", "pdf", 50),
+            ("images", "jpg", 900),
+            ("other", "db", 5),
+            ("vectors", "shp", 2),
+        )
+    ]
+    body = filestats.shape(
+        {"made_at": datetime(2026, 12, 14, tzinfo=UTC), "payload": {"groups": groups}}
+    )
+    assert [r["name"] for r in body["categories"]] == ["vectors", "images", "documents", "other"]
+    assert [r["name"] for r in body["file_types"]] == ["jpg", "pdf", "db", "shp"]

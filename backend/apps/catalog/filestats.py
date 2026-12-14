@@ -2,14 +2,29 @@
 
 The data platform saves one row per run: every uploaded file counted by
 category, type, dataset and state. This groups that row into what the
-panel draws: totals per state, then one row per category, per file type
-and per dataset, and the failed files with a plain label for each error.
+panel draws: totals per state, then one row per category (in a fixed
+order), per file type and per dataset (largest first), and the failed
+files with a plain label for each error.
 The page only draws these; it adds nothing up itself.
 """
 
 import re
 
 STATES = ("readable", "not_supported", "failed", "waiting")
+
+#: Categories always come in this order, never sorted by size, so a
+#: category keeps its place from one run to the next.
+CATEGORIES = (
+    "vectors",
+    "rasters",
+    "images",
+    "documents",
+    "audio",
+    "video",
+    "tabular",
+    "cad",
+    "other",
+)
 
 #: An error, in the words a viewer understands. First match wins.
 _LABELS = (
@@ -53,6 +68,12 @@ def _sorted(rows: dict) -> list[dict]:
     return sorted(rows.values(), key=lambda r: (-sum(r["files"].values()), r["name"]))
 
 
+def _in_order(rows: dict) -> list[dict]:
+    """Categories in the fixed order; one the order does not know goes last."""
+    rank = {name: i for i, name in enumerate(CATEGORIES)}
+    return sorted(rows.values(), key=lambda r: (rank.get(r["name"], len(rank)), r["name"]))
+
+
 def shape(saved: dict) -> dict:
     """The newest `file_stats` row -> the panel's answer."""
     payload = saved["payload"]
@@ -88,7 +109,7 @@ def shape(saved: dict) -> dict:
         "run_id": saved.get("run_id"),
         "run_status": saved.get("run_status"),
         "totals": {"files": totals["files"], "bytes": totals["bytes"]},
-        "categories": _sorted(categories),
+        "categories": _in_order(categories),
         "file_types": _sorted(types),
         "datasets": _sorted(datasets),
         "notes": payload.get("notes", {}),

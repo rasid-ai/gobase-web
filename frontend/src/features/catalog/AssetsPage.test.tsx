@@ -1012,8 +1012,15 @@ describe('File stats', () => {
     expect(within(panel).getByText(/^the agent can read/i)).toHaveTextContent('62% of your data')
     expect(within(panel).getByText('62 KB of 100 KB')).toBeInTheDocument()
 
+    // File types sit under their category, in the fixed category order.
     await user.click(within(panel).getByRole('tab', { name: 'File types' }))
-    expect(within(panel).getByRole('list', { name: 'Rows' })).toHaveTextContent('.kml')
+    const sections = within(panel).getAllByRole('region')
+    expect(sections.map((section) => section.getAttribute('aria-label'))).toEqual([
+      'Geospatial vectors',
+      'Documents',
+      'CAD drawings',
+    ])
+    expect(sections[0]).toHaveTextContent(/\.shp.*\.kml/)
 
     await user.click(within(panel).getByRole('tab', { name: 'Datasets' }))
     await user.click(within(panel).getByRole('radio', { name: 'Pies' }))
@@ -1031,6 +1038,19 @@ describe('File stats', () => {
     const items = within(within(panel).getByRole('list', { name: 'Rows' })).getAllByRole('listitem')
     expect(items).toHaveLength(1)
     expect(items[0]).toHaveTextContent('CAD drawings')
+  })
+
+  it('keeps the categories in their fixed order when a state is focused', async () => {
+    const { user, panel } = await openStats()
+    await within(panel).findByText(/^the agent can read/i)
+
+    // Documents have more failed files than vectors, but vectors stay first.
+    await user.click(within(panel).getByRole('button', { name: /^failed/i }))
+    const items = within(within(panel).getByRole('list', { name: 'Rows' })).getAllByRole('listitem')
+    expect(items.map((item) => item.textContent)).toEqual([
+      expect.stringContaining('Geospatial vectors'),
+      expect.stringContaining('Documents'),
+    ])
   })
 
   it('lists failed files by a plain reason, with the error', async () => {
