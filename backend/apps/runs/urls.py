@@ -1,6 +1,6 @@
 from django.urls import path
 
-from .views import RunDetailView, RunListView, RunLogsView, RunTriggerView
+from .views import RunDetailView, RunListView, RunLogsView, RunProgressView, RunTriggerView
 
 app_name = "runs"
 
@@ -9,4 +9,5 @@ urlpatterns = [
     path("trigger", RunTriggerView.as_view(), name="trigger"),
     path("<uuid:run_id>", RunDetailView.as_view(), name="detail"),
     path("<uuid:run_id>/logs", RunLogsView.as_view(), name="logs"),
+    path("<uuid:run_id>/progress", RunProgressView.as_view(), name="progress"),
 ]

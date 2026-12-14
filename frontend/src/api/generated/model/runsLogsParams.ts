@@ -15,4 +15,8 @@ cursor?: string;
  * Page size, 1-1000. Defaults to 200.
  */
 limit?: number;
+/**
+ * Only this step's lines, e.g. silver_documents.
+ */
+step?: string;
 };

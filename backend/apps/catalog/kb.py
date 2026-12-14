@@ -608,6 +608,22 @@ def file_stats() -> dict | None:
     return found[0] if found else None
 
 
+_RUN_PROGRESS_TABLE = "SELECT to_regclass('run_progress') IS NOT NULL AS made"
+_RUN_PROGRESS = """
+    SELECT step, total, done, counts, per_file, left_s, elapsed_s, finished,
+           updated_at
+    FROM run_progress WHERE run_id = %s
+"""
+
+
+def run_progress(run_id: str) -> list[dict]:
+    """How far each silver step of a run is, as the data platform last wrote
+    it every few seconds (docs/adr/040). Empty before the table exists."""
+    if not _rows(_RUN_PROGRESS_TABLE, [])[0]["made"]:
+        return []
+    return _rows(_RUN_PROGRESS, [run_id])
+
+
 def document_chunks_uri(asset_id) -> str | None:
     """The chunk table of an active document, or None if it has no passages to read.
 

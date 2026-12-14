@@ -222,3 +222,33 @@ def test_a_conflicting_launch_is_an_error_branch():
         )
         with pytest.raises(dagster.DagsterError, match="already running"):
             dagster.launch_run("weekly_pipeline")
+
+
+def test_a_step_filter_reads_on_until_it_has_lines_of_that_step():
+    def event(step, message):
+        return {
+            "__typename": "LogMessageEvent",
+            "message": message,
+            "timestamp": "1757000010000",
+            "level": "INFO",
+            "stepKey": step,
+        }
+
+    pages = [
+        {"cursor": "c1", "hasMore": True, "events": [event("silver_vector", "a")]},
+        {
+            "cursor": "c2",
+            "hasMore": True,
+            "events": [event("silver_documents", "b"), event("silver_vector", "c")],
+        },
+        {"cursor": "c3", "hasMore": False, "events": [event("silver_documents", "d")]},
+    ]
+    with patch("apps.runs.dagster.httpx.post") as post:
+        post.side_effect = [
+            _answer({"data": {"logsForRun": {"__typename": "EventConnection", **p}}}) for p in pages
+        ]
+        page = dagster.get_run_logs("r", limit=2, step="silver_documents")
+
+    assert [e["message"] for e in page["events"]] == ["b", "d"]
+    assert page["next_cursor"] == "c3" and page["has_more"] is False
+    assert post.call_count == 3

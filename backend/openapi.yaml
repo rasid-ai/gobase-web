@@ -1446,6 +1446,11 @@ paths:
           type: string
           format: uuid
         required: true
+      - in: query
+        name: step
+        schema:
+          type: string
+        description: Only this step's lines, e.g. silver_documents.
       tags:
       - runs
       security:
@@ -1460,6 +1465,36 @@ paths:
           description: ''
         '400':
           description: Bad limit.
+        '404':
+          description: No run with that id.
+        '502':
+          description: Dagster returned an error.
+        '503':
+          description: Dagster is unreachable.
+  /api/runs/{run_id}/progress:
+    get:
+      operationId: runs_progress
+      description: 'How far a run is: each step''s status, and files done and left.'
+      summary: Run progress
+      parameters:
+      - in: path
+        name: run_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - runs
+      security:
+      - jwtAuth: []
+      - apiKeyAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunProgress'
+          description: ''
         '404':
           description: No run with that id.
         '502':
@@ -2695,6 +2730,18 @@ components:
       required:
       - bytes
       - files
+    FilesProgress:
+      type: object
+      properties:
+        total:
+          type: integer
+          readOnly: true
+        done:
+          type: integer
+          readOnly: true
+      required:
+      - done
+      - total
     Health:
       type: object
       properties:
@@ -3350,6 +3397,39 @@ components:
       - events
       - has_more
       - next_cursor
+    RunProgress:
+      type: object
+      description: 'How far a run is: per step, and in files across the silver steps.'
+      properties:
+        run_status:
+          type: string
+          readOnly: true
+        live:
+          type: boolean
+          readOnly: true
+          description: 'True while the run has not finished: ask again in a few seconds.'
+        steps:
+          type: array
+          items:
+            $ref: '#/components/schemas/StepProgress'
+          readOnly: true
+        steps_done:
+          type: integer
+          readOnly: true
+        steps_started:
+          type: integer
+          readOnly: true
+        files:
+          allOf:
+          - $ref: '#/components/schemas/FilesProgress'
+          readOnly: true
+      required:
+      - files
+      - live
+      - run_status
+      - steps
+      - steps_done
+      - steps_started
     RunStatusEnum:
       enum:
       - success
@@ -3534,6 +3614,26 @@ components:
       required:
       - embedder
       - results
+    StepCounts:
+      type: object
+      properties:
+        made:
+          type: integer
+          readOnly: true
+        moved:
+          type: integer
+          readOnly: true
+        unchanged:
+          type: integer
+          readOnly: true
+        failed:
+          type: integer
+          readOnly: true
+      required:
+      - failed
+      - made
+      - moved
+      - unchanged
     StepEnum:
       enum:
       - convert
@@ -3542,6 +3642,80 @@ components:
       description: |-
         * `convert` - convert
         * `catalog` - catalog
+    StepProgress:
+      type: object
+      description: |-
+        One step: its Dagster status, and the file counts a silver step reports
+        (null for steps that report none, like the catalog steps).
+      properties:
+        step_key:
+          type: string
+          readOnly: true
+        status:
+          type: string
+          readOnly: true
+          nullable: true
+        started_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        duration_seconds:
+          type: number
+          format: double
+          readOnly: true
+          nullable: true
+        total:
+          type: integer
+          readOnly: true
+          nullable: true
+        done:
+          type: integer
+          readOnly: true
+          nullable: true
+        left:
+          type: integer
+          readOnly: true
+          nullable: true
+        counts:
+          allOf:
+          - $ref: '#/components/schemas/StepCounts'
+          readOnly: true
+          nullable: true
+        seconds_per_file:
+          type: number
+          format: double
+          readOnly: true
+          nullable: true
+        seconds_left:
+          type: number
+          format: double
+          readOnly: true
+          nullable: true
+        finish_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+          description: When the step should end, at its current speed.
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+      required:
+      - counts
+      - done
+      - duration_seconds
+      - finish_at
+      - left
+      - seconds_left
+      - seconds_per_file
+      - started_at
+      - status
+      - step_key
+      - total
+      - updated_at
     Trigger:
       type: object
       description: |-

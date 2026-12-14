@@ -15,13 +15,15 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.roles import IsAdmin
+from apps.catalog import kb
 
-from . import dagster
+from . import dagster, progress
 from .serializers import (
     LaunchedRunSerializer,
     RunDetailSerializer,
     RunListSerializer,
     RunLogsSerializer,
+    RunProgressSerializer,
 )
 
 logger = logging.getLogger(__name__)
@@ -145,6 +147,7 @@ class RunDetailView(APIView):
 class _LogQuerySerializer(serializers.Serializer):
     cursor = serializers.CharField(required=False)
     limit = serializers.IntegerField(required=False, min_value=1, max_value=1000, default=200)
+    step = serializers.CharField(required=False, max_length=200)
 
 
 class RunLogsView(APIView):
@@ -154,6 +157,9 @@ class RunLogsView(APIView):
         parameters=[
             OpenApiParameter("cursor", str, description="The previous page's next_cursor."),
             OpenApiParameter("limit", int, description="Page size, 1-1000. Defaults to 200."),
+            OpenApiParameter(
+                "step", str, description="Only this step's lines, e.g. silver_documents."
+            ),
         ],
         responses={
             200: RunLogsSerializer,
@@ -175,10 +181,33 @@ class RunLogsView(APIView):
             str(run_id),
             cursor=query.validated_data.get("cursor"),
             limit=query.validated_data["limit"],
+            step=query.validated_data.get("step"),
         )
         if page is None:
             return Response(status=status.HTTP_404_NOT_FOUND)
         return Response(RunLogsSerializer(page).data)
+
+
+class RunProgressView(APIView):
+    """How far a run is: each step's status, and files done and left."""
+
+    @extend_schema(
+        responses={
+            200: RunProgressSerializer,
+            404: OpenApiResponse(description="No run with that id."),
+            502: OpenApiResponse(description="Dagster returned an error."),
+            503: OpenApiResponse(description="Dagster is unreachable."),
+        },
+        operation_id="runs_progress",
+        summary="Run progress",
+        tags=["runs"],
+    )
+    def get(self, request, run_id):
+        detail = _ask(dagster.get_run, str(run_id))
+        if detail is None:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+        rows = kb.run_progress(str(run_id))
+        return Response(RunProgressSerializer(progress.shape(detail, rows)).data)
 
 
 class RunTriggerView(APIView):
