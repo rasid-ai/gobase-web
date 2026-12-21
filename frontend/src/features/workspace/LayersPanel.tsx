@@ -16,7 +16,10 @@ export function LayersPanel() {
   const { layers, toggle, remove, clear } = useLayers()
   const tokens = useMapTokens()
   // The same rule the map uses, so the dot matches the layer's colour on it.
-  const colors = layerColors(layers.map((layer) => layer.id), tokens.layers)
+  const colors = layerColors(
+    layers.map((layer) => layer.id),
+    tokens.layers,
+  )
 
   if (layers.length === 0) return null
 
