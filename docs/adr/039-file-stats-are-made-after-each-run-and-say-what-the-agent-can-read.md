@@ -72,3 +72,11 @@ run, and it did not know which files GoBase skips on purpose.
   not read file geodatabases for now. A `.gdb` counts as one Not
   supported yet file under Geospatial vectors; its internal files are
   not counted.
+
+## Revision, 2026-12-21
+
+- **A `.gdb` folder is read.** This replaces the last point of the
+  2026-12-14 revision. The data platform reads each layer of a file
+  geodatabase, so a `.gdb` is Readable when at least one of its layers
+  is in the catalog, and Failed when none could be read. It still counts
+  as one file, and its internal files are still not counted.

@@ -305,8 +305,8 @@ agent read, and why can it not read the rest? (docs/adr/039)
 - **Helper files** (a shapefile's .dbf, a GeoPackage's journal) are not
   counted as files. One line at the bottom gives their number.
 - **A file geodatabase** (a `.gdb` folder) counts as one file under
-  Geospatial vectors, as Not supported yet. GoBase does not read it yet,
-  and the files inside it are never counted on their own.
+  Geospatial vectors. It is Readable when at least one of its layers is
+  in the catalog. The files inside it are never counted on their own.
 
 The numbers are made by the data platform after each run and read from
 `GET /api/catalog/file-stats`, so the panel opens at once. They are as of
