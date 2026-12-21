@@ -41,8 +41,9 @@ The agent's tools read the knowledge base through this backend's API
 (docs/adr/024), the other way round from everything above. For that it holds
 an API key (docs/adr/021) of its own Viewer user, `gobase-agent`, which has
 no usable password. It sends `Authorization: Api-Key <key>`, read from
-`BACKEND_SERVICE_TOKEN` in the agent's environment. A key can only read, so
-the agent can never write, and it sees what any Viewer sees. Issue it with
+`BACKEND_SERVICE_TOKEN` in the agent's environment. A key can only read and
+ask (docs/adr/033), and no tool asks, so the agent can never write, and it
+sees what any Viewer sees. Issue it with
 `manage.py create_api_key gobase-agent "<where it runs>"`; revoke it in
 Django admin.
 
@@ -215,8 +216,9 @@ status only.
   with a stub agent: one uvicorn worker served three streaming answers and a
   short call at once, the short call in under 50 ms. DRF's views are
   synchronous, so `relay_turn` authenticates with the project's
-  `DEFAULT_AUTHENTICATION_CLASSES` inside `sync_to_async` (so an API key gets
-  the same 403 as on any other write, docs/adr/021), and names a schema-only
+  `DEFAULT_AUTHENTICATION_CLASSES` inside `sync_to_async` (so an API key is
+  treated as on every other view; asking is one of the two writes a key is
+  allowed, docs/adr/033), and names a schema-only
   `TurnView` as its `cls` so drf-spectacular puts it in `openapi.yaml`.
 - **ASGI is required to stream.** `runserver` is WSGI and would hold the
   answer back until it finished; `docker-compose.dev.yml` runs uvicorn with

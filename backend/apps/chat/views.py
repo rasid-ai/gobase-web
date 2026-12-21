@@ -209,8 +209,8 @@ def _admit(request) -> tuple[str, dict] | JsonResponse:
     thread for the moment it takes, never for the length of the answer.
 
     The authenticators are the project's own list, so an API key is treated
-    here as everywhere else: it may only read, and asking is a POST, so a key
-    gets a 403 (docs/adr/021).
+    here as everywhere else. Asking is one of the two writes a key is allowed
+    (docs/adr/033).
     """
     authenticators = [cls() for cls in api_settings.DEFAULT_AUTHENTICATION_CLASSES]
     wrapped = Request(request, parsers=[JSONParser()], authenticators=authenticators)
