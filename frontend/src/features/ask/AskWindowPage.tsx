@@ -7,7 +7,12 @@ import { type AskScope, AskPanel } from './AskPanel'
 import { type AskMessage, openChannel } from './askChannel'
 import { useAsk } from './useAsk'
 
-type MapState = { context: AskContextRequest; scope: AskScope; assetSelected: boolean }
+type MapState = {
+  context: AskContextRequest
+  scope: AskScope
+  assetSelected: boolean
+  featureClicked: boolean
+}
 
 /**
  * `/ask?session=<id>`: the Ask conversation in a window of its own
@@ -48,6 +53,12 @@ export function AskWindowPage() {
     sessionId.current = stored
   }, [stored])
 
+  // The map can ask a question here: "Tell me more" on a clicked feature.
+  const sendRef = useRef(ask.send)
+  useEffect(() => {
+    sendRef.current = ask.send
+  })
+
   // The session the map was showing, read back from the agent.
   const wanted = params.get('session')
   const { openSession } = ask
@@ -63,11 +74,17 @@ export function AskWindowPage() {
     opened.onmessage = (event: MessageEvent<AskMessage>) => {
       const message = event.data
       if (message.type === 'context') {
-        setMap({
+        const next = {
           context: message.context,
           scope: message.scope,
           assetSelected: message.assetSelected,
-        })
+          featureClicked: message.featureClicked,
+        }
+        // Also at once: a question the map asks comes right behind this.
+        mapRef.current = next
+        setMap(next)
+      } else if (message.type === 'ask') {
+        sendRef.current(message.prompt)
       } else if (message.type === 'map-gone') {
         setMap(null)
       } else if (message.type === 'map-hello') {
@@ -101,6 +118,7 @@ export function AskWindowPage() {
         ask={ask}
         scope={map?.scope ?? null}
         assetSelected={map?.assetSelected ?? false}
+        featureClicked={map?.featureClicked ?? false}
         onClose={() => {
           // Tell the map first: a window the browser will not close (opened by
           // hand, not by the pop-out button) still hands the chat back.

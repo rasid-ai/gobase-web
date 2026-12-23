@@ -102,6 +102,11 @@ The backend sends `{"prompt": "…", "context": {…}}` with
 - `area` — a drawn polygon as WKT, already checked by the catalog's
   `AreaField` (one ring, closed, never crossing itself);
 - `asset_id` — the asset selected in the map's panel.
+- `feature` — a feature the user clicked on a drawn layer: `{asset_id,
+  properties}` (docs/adr/043). `properties` holds plain values only: at most
+  40 attributes, names up to 100 characters, text values up to 200. The
+  backend answers 400 to anything over, and the agent checks the same caps
+  (gobase-agent docs/adr/016).
 
 An unknown session id starts a new session. The agent answers `200` with a
 stream of server-sent events: a name on an `event:` line, and JSON on a

@@ -9,10 +9,11 @@ import {
   getCatalogDatasetListUrl,
   getCatalogSimilarAssetsUrl,
 } from '@/api/generated/catalog/catalog'
+import { getChatSessionListUrl, getChatTurnCreateUrl } from '@/api/generated/chat/chat'
 import { getMapAssetDataUrl, getMapAssetDetailUrl } from '@/api/generated/map/map'
 import type { Bbox } from '@/features/places/bbox'
 import { serializeBbox } from '@/features/places/bbox'
-import { fakeTab, forgetTab, mockFetch, renderApp, resetSession } from '@/test/harness'
+import { type Route, fakeTab, forgetTab, mockFetch, renderApp, resetSession } from '@/test/harness'
 
 import { PANE_LIMIT, type PanePlace } from './AssetPanel'
 import { MATCHES } from './SemanticPane'
@@ -500,11 +501,15 @@ describe('clicking a drawn feature', () => {
     return body
   }
 
-  async function drawRoads(user: ReturnType<typeof userEvent.setup>) {
-    mockFetch({
+  async function drawRoads(
+    user: ReturnType<typeof userEvent.setup>,
+    extra: Record<string, Route> = {},
+  ) {
+    const mocked = mockFetch({
       ...session(),
       ...pane(POINT),
       [DATA_URL]: { status: 200, body: withAttributes() },
+      ...extra,
     })
     renderApp('/map')
     await clickMap(user)
@@ -512,6 +517,7 @@ describe('clicking a drawn feature', () => {
     await waitFor(() => {
       expect(document.querySelector(`[data-layer="asset-${ASSET_ID}-fill"]`)).toBeTruthy()
     })
+    return mocked
   }
 
   it("shows the feature's attributes as the file holds them", async () => {
@@ -571,6 +577,69 @@ describe('clicking a drawn feature', () => {
     await user.click(screen.getByRole('button', { name: 'drawn feature' }))
 
     expect(await screen.findByRole('dialog', { name: 'Feature of roads' })).toBeInTheDocument()
+  })
+
+  describe('"Tell me more" (docs/adr/043)', () => {
+    /** What `newSessionId` makes when the random bytes are all zero. */
+    const SESSION = '00000000-0000-4000-8000-000000000000'
+    const TURN = `POST ${getChatTurnCreateUrl(SESSION)}`
+    const chat = (stream: string[]): Record<string, Route> => ({
+      [`GET ${getChatSessionListUrl()}`]: { status: 200, body: { results: [] } },
+      [TURN]: { status: 200, stream },
+    })
+    const done = `event: done\ndata: ${JSON.stringify({
+      event: 'done',
+      text: 'It is a clinic with 40 beds.',
+      references: [],
+    })}\n\n`
+
+    beforeEach(() => {
+      vi.spyOn(crypto, 'getRandomValues').mockImplementation((array) => array)
+    })
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    it('opens Ask and asks about the feature, sending its attributes', async () => {
+      const user = userEvent.setup()
+      const { fetchMock } = await drawRoads(user, chat([done]))
+      await user.click(screen.getByRole('button', { name: 'drawn feature' }))
+      const card = within(await screen.findByRole('dialog', { name: 'Feature of roads' }))
+
+      await user.click(card.getByRole('button', { name: 'Tell me more' }))
+
+      const panel = within(await screen.findByRole('complementary', { name: 'Ask' }))
+      expect(await panel.findByText(/It is a clinic with 40 beds\./)).toBeInTheDocument()
+      expect(panel.getAllByText('Tell me more about this feature.').length).toBeGreaterThan(0)
+      expect(panel.getByText(/· 1 feature clicked$/)).toBeInTheDocument()
+
+      const call = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/turns'))!
+      const body = JSON.parse((call[1] as RequestInit).body as string)
+      expect(body.prompt).toBe('Tell me more about this feature.')
+      // The file's values, with the empty one left out.
+      expect(body.context.feature).toEqual({
+        asset_id: ASSET_ID,
+        properties: { name: 'Zahle clinic', beds: 40 },
+      })
+    })
+
+    it('stops sending the feature once its card is closed', async () => {
+      const user = userEvent.setup()
+      const { fetchMock } = await drawRoads(user, chat([done]))
+      await user.click(screen.getByRole('button', { name: 'drawn feature' }))
+      await screen.findByRole('dialog', { name: 'Feature of roads' })
+      await user.click(screen.getByRole('button', { name: 'Close feature' }))
+
+      await user.click(screen.getByRole('button', { name: /^Open Ask/ }))
+      const panel = within(await screen.findByRole('complementary', { name: 'Ask' }))
+      expect(panel.queryByText(/1 feature clicked/)).not.toBeInTheDocument()
+      await user.type(panel.getByLabelText('Question'), 'What is here?{Enter}')
+      await panel.findByText(/It is a clinic with 40 beds\./)
+
+      const call = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/turns'))!
+      const body = JSON.parse((call[1] as RequestInit).body as string)
+      expect(body.context.feature).toBeUndefined()
+    })
   })
 })
 

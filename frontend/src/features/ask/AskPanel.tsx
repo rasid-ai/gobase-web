@@ -61,6 +61,7 @@ export function AskPanel({
   ask,
   scope,
   assetSelected,
+  featureClicked = false,
   onClose,
   onSelectAsset,
   onFrame,
@@ -71,6 +72,8 @@ export function AskPanel({
   /** null: the Ask window has no map open to ask about. */
   scope: AskScope | null
   assetSelected: boolean
+  /** A feature is clicked on the map: its attributes go with the question. */
+  featureClicked?: boolean
   onClose: () => void
   onSelectAsset: (assetId: string) => void
   onFrame: (bbox: [number, number, number, number]) => void
@@ -218,7 +221,7 @@ export function AskPanel({
                 <p className={MICRO}>
                   {scope === null
                     ? 'The map is closed · open it to ask about a place'
-                    : `Asking about · ${SCOPE_LABEL[scope]}${assetSelected ? ' · 1 asset selected' : ''}`}
+                    : `Asking about · ${SCOPE_LABEL[scope]}${assetSelected ? ' · 1 asset selected' : ''}${featureClicked ? ' · 1 feature clicked' : ''}`}
                 </p>
               )}
               <Composer

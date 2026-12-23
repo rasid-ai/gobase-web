@@ -1,4 +1,4 @@
-import { X } from 'lucide-react'
+import { MessageSquare, X } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 
 import { MetadataValue } from './MetadataValue'
@@ -25,18 +25,30 @@ const KEPT = ['dblclick', 'mousedown', 'touchstart', 'wheel', 'contextmenu'] as 
  * The card sits inside the map, anchored to the clicked spot, and MapLibre
  * listens for events on the element the card lives in. See KEPT for how the
  * two are kept apart.
+ *
+ * "Tell me more" asks the agent about the feature: the page sends the
+ * attributes with the question (docs/adr/043).
  */
 export function FeatureCard({
   label,
   color,
   properties,
   onClose,
+  onAsk,
+  asking = false,
 }: {
   /** The drawn layer the feature belongs to, as the Layers panel names it. */
   label: string
   color: string
   properties: Record<string, unknown>
   onClose: () => void
+  /**
+   * Ask the agent about this feature (docs/adr/043). Left out, the card has
+   * no button.
+   */
+  onAsk?: () => void
+  /** An answer is streaming, so another question cannot be sent yet. */
+  asking?: boolean
 }) {
   const card = useRef<HTMLDivElement | null>(null)
 
@@ -83,6 +95,19 @@ export function FeatureCard({
           <MetadataValue value={properties} />
         )}
       </div>
+      {onAsk ? (
+        <footer className="border-t border-border p-2">
+          <button
+            type="button"
+            onClick={onAsk}
+            disabled={asking}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-md border border-border px-3 py-1.5 font-mono text-[12px] uppercase tracking-[0.06em] transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <MessageSquare aria-hidden="true" className="size-4" />
+            Tell me more
+          </button>
+        </footer>
+      ) : null}
     </div>
   )
 }

@@ -94,6 +94,21 @@ selected", "this point", or "the current view".
 Restricting retrieval to that area is the agent's job, through the backend
 endpoints its tools call.
 
+**A clicked feature** (2026-12-23, docs/adr/043). While a feature's card is
+open on the map (specs/map.md, "A clicked feature"), every question also
+carries that feature: the asset it belongs to and its attributes. The line
+above the box adds "· 1 feature clicked". "Tell me more" on the card opens
+Ask and asks "Tell me more about this feature."; with the Ask window open,
+the question is asked there. Closing the card takes the feature out of the
+next question.
+
+Only plain values go: at most 40 attributes, names up to 100 characters,
+text up to 200. The frontend drops empty attributes, sends a list or an
+object as its JSON text, cuts long text with "…" and keeps the first 40. The
+backend answers 400 to anything over. The agent gets the attributes as data
+in its note on the question and may cite the feature's asset
+(gobase-agent docs/adr/016). **Not yet tried with a real model.**
+
 **An answer's layer is drawn for its own place and filter** (2026-11-15).
 The layer keeps the reference's `area` (or `bbox`) and `filter`, and `/data`
 reads exactly those (docs/adr/028), so the map shows what the chip's count

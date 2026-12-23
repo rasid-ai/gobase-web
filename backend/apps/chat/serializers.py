@@ -21,6 +21,12 @@ from apps.catalog.serializers import AreaField, BboxField
 # paragraph; this only stops a pasted document reaching the model.
 MAX_PROMPT_CHARS = 4000
 
+# The caps on a clicked feature's attributes (docs/adr/043). The agent checks
+# the same ones (gobase-agent docs/adr/016), and the SPA trims to them.
+MAX_FEATURE_ATTRIBUTES = 40
+MAX_FEATURE_KEY_CHARS = 100
+MAX_FEATURE_VALUE_CHARS = 200
+
 REFERENCE_KINDS = ["asset", "layer", "passage", "raster", "frame"]
 FILTER_OPERATORS = ["equals", "contains", "in", "<", ">"]
 STEP_STATUSES = ["started", "finished", "failed"]
@@ -32,6 +38,47 @@ HANDLE_PATTERN = r"^[APL][1-9][0-9]{0,4}$"
 
 
 # --- what the SPA sends -----------------------------------------------------
+
+
+class AskFeatureSerializer(serializers.Serializer):
+    """One feature the user clicked on a drawn layer, with its attributes (docs/adr/043).
+
+    The attributes are the ones the SPA already holds from `/data`; the
+    backend does not read the file again. They go to the agent as data.
+    """
+
+    asset_id = serializers.UUIDField(help_text="The asset the feature belongs to.")
+    properties = serializers.DictField(
+        child=serializers.JSONField(allow_null=True),
+        required=False,
+        help_text=(
+            f"The feature's attributes, plain values only: at most {MAX_FEATURE_ATTRIBUTES}, "
+            f"names up to {MAX_FEATURE_KEY_CHARS} characters, text values up to "
+            f"{MAX_FEATURE_VALUE_CHARS}."
+        ),
+    )
+
+    def validate_properties(self, value):
+        if len(value) > MAX_FEATURE_ATTRIBUTES:
+            raise serializers.ValidationError(
+                f"A feature carries at most {MAX_FEATURE_ATTRIBUTES} attributes."
+            )
+        for key, item in value.items():
+            if not key or len(key) > MAX_FEATURE_KEY_CHARS:
+                raise serializers.ValidationError(
+                    f"An attribute name is 1 to {MAX_FEATURE_KEY_CHARS} characters."
+                )
+            if item is not None and not isinstance(item, (str, int, float, bool)):
+                raise serializers.ValidationError(
+                    "An attribute value is text, a number, true, false or null."
+                )
+            if isinstance(item, float) and not math.isfinite(item):
+                raise serializers.ValidationError("An attribute value must be a finite number.")
+            if isinstance(item, str) and len(item) > MAX_FEATURE_VALUE_CHARS:
+                raise serializers.ValidationError(
+                    f"A text value is at most {MAX_FEATURE_VALUE_CHARS} characters."
+                )
+        return value
 
 
 class AskContextSerializer(serializers.Serializer):
@@ -67,6 +114,10 @@ class AskContextSerializer(serializers.Serializer):
         required=False, help_text="The asset selected in the map's panel."
     )
 
+    feature = AskFeatureSerializer(
+        required=False, help_text="A feature the user clicked on a drawn layer."
+    )
+
     def validate_viewport(self, value):
         # The catalog's own check, so a viewport here is a bbox anywhere else.
         return BboxField().run_validation(",".join(repr(corner) for corner in value))
@@ -93,6 +144,11 @@ def agent_context(data: dict) -> dict:
         context["area"] = data["area"].wkt
     if "asset_id" in data:
         context["asset_id"] = str(data["asset_id"])
+    if "feature" in data:
+        context["feature"] = {
+            "asset_id": str(data["feature"]["asset_id"]),
+            "properties": data["feature"].get("properties", {}),
+        }
     return context
 
 

@@ -669,6 +669,7 @@ describe('the Ask window (docs/adr/035)', () => {
       context: { point: [35.5, 33.85] },
       scope: 'point',
       assetSelected: true,
+      featureClicked: false,
     } satisfies AskMessage)
     expect(
       await within(panel).findByText('Asking about · this point · 1 asset selected'),
@@ -684,6 +685,46 @@ describe('the Ask window (docs/adr/035)', () => {
       ]),
     )
     expect(close).toHaveBeenCalled()
+    other.channel.close()
+  })
+
+  it('asks the question the map sends, about the feature clicked there (docs/adr/043)', async () => {
+    const { fetchMock } = mockFetch(
+      routes({
+        [TURN]: {
+          status: 200,
+          stream: [sse({ event: 'done', text: 'It is a clinic.', references: [] })],
+        },
+      }),
+    )
+    const other = peer()
+    renderApp('/ask')
+    const panel = await screen.findByRole('complementary', { name: 'Ask' })
+    await waitFor(() => expect(other.heard).toContainEqual({ type: 'window-open' }))
+    const feature = { asset_id: ROADS, properties: { name: 'Zahle clinic', beds: 40 } }
+
+    // The map sends what "here" is, then the question, one right after the other.
+    other.channel.postMessage({
+      type: 'context',
+      context: { viewport: HOME, feature },
+      scope: 'view',
+      assetSelected: false,
+      featureClicked: true,
+    } satisfies AskMessage)
+    other.channel.postMessage({
+      type: 'ask',
+      prompt: 'Tell me more about this feature.',
+    } satisfies AskMessage)
+
+    expect(await within(panel).findByText(/It is a clinic\./)).toBeTruthy()
+    expect(
+      within(panel).getByText('Asking about · the current view · 1 feature clicked'),
+    ).toBeTruthy()
+    const call = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/turns'))!
+    expect(JSON.parse((call[1] as RequestInit).body as string)).toEqual({
+      prompt: 'Tell me more about this feature.',
+      context: { viewport: HOME, feature },
+    })
     other.channel.close()
   })
 })

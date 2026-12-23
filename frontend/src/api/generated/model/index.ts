@@ -10,6 +10,8 @@ export * from './accessToken';
 export * from './apiKeyIssued';
 export * from './apiKeyIssueRequest';
 export * from './askContextRequest';
+export * from './askFeatureRequest';
+export * from './askFeatureRequestProperties';
 export * from './askTurnRequestRequest';
 export * from './assetData';
 export * from './assetDataFeaturesItem';

@@ -26,6 +26,7 @@ import { cn } from '@/lib/utils'
 import { AssetPane, type PanePlace } from './AssetPanel'
 import { BubbleToggle, useBubbles } from './BubbleToggle'
 import { DrawArea } from './DrawArea'
+import { featureForAsk } from './askFeature'
 import { FeatureCard } from './FeatureCard'
 import { LayersPanel } from './LayersPanel'
 import { PlaceSearch } from './PlaceSearch'
@@ -126,6 +127,9 @@ const FIT = { padding: 48, maxZoom: 16, duration: 600 } as const
 type Point = { lon: number; lat: number }
 
 /** One clicked feature of a drawn layer: where, which layer, and its attributes. */
+/** What "Tell me more" on a clicked feature asks (docs/adr/043). */
+const TELL_ME_MORE = 'Tell me more about this feature.'
+
 type PickedFeature = Point & { layerId: string; properties: Record<string, unknown> }
 
 /** The parts of a drawn layer that can be clicked. Bubbles stand for many shapes, so they cannot. */
@@ -483,6 +487,9 @@ function MapWorkspace() {
     if (drawnArea) context.area = serializeArea(drawnArea)
     else if (point) context.point = [point.lon, point.lat]
     if (selectedId) context.asset_id = selectedId
+    if (picked && pickedLayer) {
+      context.feature = featureForAsk(pickedLayer.assetId, picked.properties)
+    }
     return context
   }
 
@@ -564,6 +571,7 @@ function MapWorkspace() {
       context: getAskContext(),
       scope: askScope,
       assetSelected: selectedId !== null,
+      featureClicked: Boolean(picked && pickedLayer),
     })
   const fromWindow = useRef<(message: AskMessage) => void>(() => {})
   const onWindowMessage = (message: AskMessage) => {
@@ -607,7 +615,24 @@ function MapWorkspace() {
   useEffect(() => {
     if (poppedOut) sendContext()
     // eslint-disable-next-line react-hooks/exhaustive-deps -- sendContext reads these
-  }, [poppedOut, drawnArea, point, selectedId])
+  }, [poppedOut, drawnArea, point, selectedId, picked, pickedLayer?.id])
+
+  /**
+   * "Tell me more" on a clicked feature (docs/adr/043): open Ask and ask
+   * about it. The feature's attributes travel in the question's context, as
+   * they do for any question asked while its card is open.
+   */
+  function askAboutFeature() {
+    if (poppedOut) {
+      sendContext()
+      postAsk({ type: 'ask', prompt: TELL_ME_MORE })
+      window.open('', WINDOW_NAME)?.focus()
+      return
+    }
+    setAskOpen(true)
+    ask.markRead()
+    ask.send(TELL_ME_MORE)
+  }
 
   function popOut() {
     const opened = window.open(
@@ -671,6 +696,8 @@ function MapWorkspace() {
                 color={colors.get(pickedLayer.id) ?? tokens.result}
                 properties={picked.properties}
                 onClose={() => setPicked(null)}
+                onAsk={askAboutFeature}
+                asking={ask.streaming}
               />
             </Marker>
           ) : null}
@@ -801,6 +828,7 @@ function MapWorkspace() {
           ask={ask}
           scope={askScope}
           assetSelected={selectedId !== null}
+          featureClicked={Boolean(picked && pickedLayer)}
           onClose={() => setAskOpen(false)}
           onSelectAsset={select}
           onFrame={fit}

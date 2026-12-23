@@ -264,6 +264,12 @@ The zoomed-out bubbles cannot be clicked: a bubble stands for many
 shapes, not one. Nothing is fetched for a click; the attributes are
 already in what the layer read.
 
+**"Tell me more" (2026-12-23, docs/adr/043).** The card has a "Tell me more"
+button. It opens Ask and asks "Tell me more about this feature.", sending
+the feature's attributes with the question (specs/ask.md, "A clicked
+feature"). It is disabled while an answer is streaming. Checked in vitest;
+**not yet tried in a browser with a real model.**
+
 Not built: selecting several features, highlighting the clicked one, and
 a link from the card to anything else.
 

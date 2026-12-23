@@ -1657,6 +1657,30 @@ components:
           type: string
           format: uuid
           description: The asset selected in the map's panel.
+        feature:
+          allOf:
+          - $ref: '#/components/schemas/AskFeatureRequest'
+          description: A feature the user clicked on a drawn layer.
+    AskFeatureRequest:
+      type: object
+      description: |-
+        One feature the user clicked on a drawn layer, with its attributes (docs/adr/043).
+
+        The attributes are the ones the SPA already holds from `/data`; the
+        backend does not read the file again. They go to the agent as data.
+      properties:
+        asset_id:
+          type: string
+          format: uuid
+          description: The asset the feature belongs to.
+        properties:
+          type: object
+          additionalProperties:
+            nullable: true
+          description: 'The feature''s attributes, plain values only: at most 40,
+            names up to 100 characters, text values up to 200.'
+      required:
+      - asset_id
     AskTurnRequestRequest:
       type: object
       properties:
