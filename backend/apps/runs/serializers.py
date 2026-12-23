@@ -106,6 +106,16 @@ class LaunchedRunSerializer(serializers.Serializer):
     status = serializers.CharField(read_only=True)
 
 
+class StoppedRunSerializer(serializers.Serializer):
+    """A run Dagster was asked to stop."""
+
+    id = serializers.CharField(read_only=True)
+    status = serializers.CharField(
+        read_only=True,
+        help_text="Dagster's status right after the request, usually CANCELING.",
+    )
+
+
 class StepCountsSerializer(serializers.Serializer):
     made = serializers.IntegerField(read_only=True)
     moved = serializers.IntegerField(read_only=True)

@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils'
 
 import { RunRow } from './RunRow'
 import { StatusFilter, statusesFor } from './StatusFilter'
+import { StopRunButton } from './StopRunButton'
 import { TriggerRunButton, type TriggerOutcome } from './TriggerRunButton'
 import { formatSince } from './formatRun'
 import { isRunActive } from './runStatus'
@@ -33,7 +34,9 @@ export function RunsPage() {
   const pages = runs.data?.pages ?? []
   const first = pages[0]
   const results = pages.flatMap((page) => (page.status === 200 ? page.data.results : []))
-  const anyActive = results.some((run) => isRunActive(run.status))
+  // Newest first, so this is the latest run that has not finished.
+  const activeRun = results.find((run) => isRunActive(run.status))
+  const anyActive = activeRun !== undefined
 
   // Offering to launch is only honest once the list has answered: before that
   // an in-flight run is unknown, and if Dagster did not answer at all then the
@@ -60,6 +63,7 @@ export function RunsPage() {
           >
             {runs.isFetching ? 'Refreshing…' : 'Refresh'}
           </Button>
+          {isAdmin && activeRun && <StopRunButton run={activeRun} onOutcome={setOutcome} />}
           {isAdmin && <TriggerRunButton disabled={!canTrigger} onOutcome={setOutcome} />}
         </div>
       </header>

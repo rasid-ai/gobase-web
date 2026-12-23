@@ -96,7 +96,8 @@ signed-in visitor to `/map` (docs/adr/009).
   draws its footprint.
 - **Data Governance** (`/runs`) — Dagster run list/detail via **TanStack
   Table**, manual refresh only. Admin additionally sees a "trigger
-  pipeline run" action (Viewer does not). Theme: light and dark,
+  pipeline run" action, and a "stop run" action while a run is in
+  progress (Viewer sees neither). Theme: light and dark,
   user-toggled, tokens-driven.
 
 Styling: **Tailwind CSS + shadcn/ui (Radix primitives)**, design tokens
@@ -173,8 +174,8 @@ geo-portal/
 - Frontend is a pure consumer of the API. It never talks to S3, DuckDB,
   Dagster, or the LLM, and computes nothing beyond display.
 - Dagster is reached only through its GraphQL API. Reads are open to both
-  roles; the one mutation the portal ever sends is **launch pipeline run**,
-  Admin-only. The portal still never writes data itself — Dagster does.
+  roles; the only mutations the portal ever sends are **launch pipeline
+  run** and **stop run** (docs/adr/041), both Admin-only. The portal still never writes data itself — Dagster does.
 - The OpenAPI schema is the only contract between backend and frontend.
 
 ## Data flow
@@ -223,7 +224,9 @@ geo-portal/
    per-step breakdown from Dagster's `stepStats`, and `GET
    /api/runs/{id}/logs` pages the event log. `POST /api/runs/trigger`
    (Admin only) → Dagster GraphQL `launchRun` mutation → returns the new
-   run id, or 409 when a run is already in progress. Dagster unreachable
+   run id, or 409 when a run is already in progress. `POST
+   /api/runs/{id}/stop` (Admin only) → `terminateRun` → 202 with the run
+   now canceling, or 409 when it is not in progress (docs/adr/041). Dagster unreachable
    is 503 and a Dagster error is 502 — never a 500, because the portal
    itself is fine.
 5. **Places:** typed text → `GET /api/places/search?q=` → the backend asks

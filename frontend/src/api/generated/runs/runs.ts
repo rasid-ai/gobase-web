@@ -31,7 +31,8 @@ import type {
   RunLogs,
   RunProgress,
   RunsListParams,
-  RunsLogsParams
+  RunsLogsParams,
+  StoppedRun
 } from '../model';
 
 import { httpClient } from '../../http-client';
@@ -603,7 +604,120 @@ export function useRunsProgress<TData = Awaited<ReturnType<typeof runsProgress>>
 
 
 
-export type runsTriggerResponse202 = {
+export type runsStopResponse202 = {
+  data: StoppedRun
+  status: 202
+}
+
+export type runsStopResponse403 = {
+  data: void
+  status: 403
+}
+
+export type runsStopResponse404 = {
+  data: void
+  status: 404
+}
+
+export type runsStopResponse409 = {
+  data: void
+  status: 409
+}
+
+export type runsStopResponse502 = {
+  data: void
+  status: 502
+}
+
+export type runsStopResponse503 = {
+  data: void
+  status: 503
+}
+
+export type runsStopResponseSuccess = (runsStopResponse202) & {
+  headers: Headers;
+};
+export type runsStopResponseError = (runsStopResponse403 | runsStopResponse404 | runsStopResponse409 | runsStopResponse502 | runsStopResponse503) & {
+  headers: Headers;
+};
+
+export type runsStopResponse = (runsStopResponseSuccess | runsStopResponseError)
+
+export const getRunsStopUrl = (runId: string,) => {
+
+
+
+
+  return `/api/runs/${runId}/stop`
+}
+
+/**
+ * Stop one unfinished run. Admin only (docs/adr/041).
+ * @summary Stop a pipeline run
+ */
+export const runsStop = async (runId: string, options?: Parameters<typeof httpClient>[1]): Promise<runsStopResponse> => {
+
+  return httpClient<runsStopResponse>(getRunsStopUrl(runId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getRunsStopMutationKey = () => ['runsStop'] as const;
+
+export const getRunsStopMutationOptions = <TError = void,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof runsStop>>, TError,RunsStopMutationVariables, TContext>, request?: SecondParameter<typeof httpClient>}
+): UseMutationOptions<Awaited<ReturnType<typeof runsStop>>, TError,RunsStopMutationVariables, TContext> => {
+
+const mutationKey = getRunsStopMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof runsStop>>, RunsStopMutationVariables> = (props) => {
+          const {runId} = props ?? {};
+
+          return  runsStop(runId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RunsStopMutationResult = NonNullable<Awaited<ReturnType<typeof runsStop>>>
+
+    export type RunsStopMutationError = void
+    export type RunsStopMutationVariables = {runId: string}
+
+    /**
+ * @summary Stop a pipeline run
+ */
+export const useRunsStop = <TError = void,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof runsStop>>, TError,RunsStopMutationVariables, TContext>, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof runsStop>>,
+        TError,
+        RunsStopMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRunsStopMutationOptions(options), queryClient);
+    }
+    export type runsTriggerResponse202 = {
   data: LaunchedRun
   status: 202
 }

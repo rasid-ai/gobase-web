@@ -116,4 +116,5 @@ export * from './similarAssets';
 export * from './stepCounts';
 export * from './stepEnum';
 export * from './stepProgress';
+export * from './stoppedRun';
 export * from './trigger';

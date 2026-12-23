@@ -1501,6 +1501,40 @@ paths:
           description: Dagster returned an error.
         '503':
           description: Dagster is unreachable.
+  /api/runs/{run_id}/stop:
+    post:
+      operationId: runs_stop
+      description: Stop one unfinished run. Admin only (docs/adr/041).
+      summary: Stop a pipeline run
+      parameters:
+      - in: path
+        name: run_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - runs
+      security:
+      - jwtAuth: []
+      - apiKeyAuth: []
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoppedRun'
+          description: ''
+        '403':
+          description: Viewers may not stop runs.
+        '404':
+          description: No run with that id.
+        '409':
+          description: The run is not in progress.
+        '502':
+          description: Dagster returned an error.
+        '503':
+          description: Dagster is unreachable.
   /api/runs/trigger:
     post:
       operationId: runs_trigger
@@ -3716,6 +3750,20 @@ components:
       - step_key
       - total
       - updated_at
+    StoppedRun:
+      type: object
+      description: A run Dagster was asked to stop.
+      properties:
+        id:
+          type: string
+          readOnly: true
+        status:
+          type: string
+          readOnly: true
+          description: Dagster's status right after the request, usually CANCELING.
+      required:
+      - id
+      - status
     Trigger:
       type: object
       description: |-

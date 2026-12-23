@@ -215,6 +215,81 @@ def test_an_unreachable_dagster_fails_the_trigger_with_503(as_admin):
         assert as_admin.post("/api/runs/trigger").status_code == 503
 
 
+# --- stopping (docs/adr/041) ------------------------------------------------
+
+
+def test_a_viewer_may_not_stop_a_run(as_viewer):
+    with patch("apps.runs.views.dagster.terminate_run") as terminate:
+        response = as_viewer.post(f"/api/runs/{RUN_ID}/stop")
+
+    assert response.status_code == 403
+    terminate.assert_not_called()
+
+
+def test_an_admin_stops_a_running_run_and_gets_202(as_admin):
+    with (
+        patch("apps.runs.views.dagster.get_run", return_value=portal_run(status="STARTED")),
+        patch(
+            "apps.runs.views.dagster.terminate_run",
+            return_value={"id": RUN_ID, "status": "CANCELING"},
+        ) as terminate,
+    ):
+        response = as_admin.post(f"/api/runs/{RUN_ID}/stop")
+
+    assert response.status_code == 202
+    assert response.data == {"id": RUN_ID, "status": "CANCELING"}
+    terminate.assert_called_once_with(RUN_ID)
+
+
+def test_a_queued_run_can_be_stopped_too(as_admin):
+    with (
+        patch("apps.runs.views.dagster.get_run", return_value=portal_run(status="QUEUED")),
+        patch(
+            "apps.runs.views.dagster.terminate_run",
+            return_value={"id": RUN_ID, "status": "CANCELED"},
+        ),
+    ):
+        assert as_admin.post(f"/api/runs/{RUN_ID}/stop").status_code == 202
+
+
+@pytest.mark.parametrize("finished", ["SUCCESS", "FAILURE", "CANCELING", "CANCELED"])
+def test_a_run_that_is_not_in_progress_is_409_and_dagster_is_not_asked_to_stop(as_admin, finished):
+    with (
+        patch("apps.runs.views.dagster.get_run", return_value=portal_run(status=finished)),
+        patch("apps.runs.views.dagster.terminate_run") as terminate,
+    ):
+        response = as_admin.post(f"/api/runs/{RUN_ID}/stop")
+
+    assert response.status_code == 409
+    assert response.data["status"] == finished
+    terminate.assert_not_called()
+
+
+def test_stopping_an_unknown_run_is_404(as_admin):
+    with (
+        patch("apps.runs.views.dagster.get_run", return_value=None),
+        patch("apps.runs.views.dagster.terminate_run") as terminate,
+    ):
+        assert as_admin.post(f"/api/runs/{RUN_ID}/stop").status_code == 404
+    terminate.assert_not_called()
+
+
+def test_a_run_dagster_refuses_to_stop_is_502(as_admin):
+    with (
+        patch("apps.runs.views.dagster.get_run", return_value=portal_run(status="STARTED")),
+        patch(
+            "apps.runs.views.dagster.terminate_run",
+            side_effect=dagster.DagsterError("could not be terminated"),
+        ),
+    ):
+        assert as_admin.post(f"/api/runs/{RUN_ID}/stop").status_code == 502
+
+
+def test_an_unreachable_dagster_fails_the_stop_with_503(as_admin):
+    with patch("apps.runs.views.dagster.get_run", side_effect=dagster.DagsterUnavailable("down")):
+        assert as_admin.post(f"/api/runs/{RUN_ID}/stop").status_code == 503
+
+
 # --- progress (docs/adr/040) ------------------------------------------------
 
 

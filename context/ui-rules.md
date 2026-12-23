@@ -33,7 +33,8 @@ signed-in visitor to the map (docs/adr/009):
   detail.
   Not a data grid: the pipeline runs weekly, so the list is one or two
   rows and a table's machinery would earn nothing. The trigger action
-  renders only for Admin and always behind a Radix confirm dialog.
+  and the stop action (shown while a run is in progress) render only for
+  Admin and always behind a Radix confirm dialog.
 
 ## Conventions
 
