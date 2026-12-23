@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import type { Feature, Geometry } from 'geojson'
+import type { Feature, FeatureCollection, Geometry } from 'geojson'
 import type { ExpressionSpecification, StyleSpecification } from 'maplibre-gl'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Map, {
@@ -26,6 +26,8 @@ import { cn } from '@/lib/utils'
 import { AssetPane, type PanePlace } from './AssetPanel'
 import { BubbleToggle, useBubbles } from './BubbleToggle'
 import { DrawArea } from './DrawArea'
+import { featureForAsk } from './askFeature'
+import { FeatureCard } from './FeatureCard'
 import { LayersPanel } from './LayersPanel'
 import { PlaceSearch } from './PlaceSearch'
 import { SemanticPane } from './SemanticPane'
@@ -124,6 +126,16 @@ const FIT = { padding: 48, maxZoom: 16, duration: 600 } as const
 
 type Point = { lon: number; lat: number }
 
+/** One clicked feature of a drawn layer: where, which layer, and its attributes. */
+/** What "Tell me more" on a clicked feature asks (docs/adr/043). */
+const TELL_ME_MORE = 'Tell me more about this feature.'
+
+type PickedFeature = Point & { layerId: string; properties: Record<string, unknown> }
+
+/** The parts of a drawn layer that can be clicked. Bubbles stand for many shapes, so they cannot. */
+const CLICKABLE_PARTS = ['fill', 'outline', 'line', 'point'] as const
+const CLICKABLE_PART = new RegExp(`^asset-(.+)-(?:${CLICKABLE_PARTS.join('|')})$`)
+
 /**
  * The layer store is scoped to the Atlas page, not the app.
  *
@@ -151,6 +163,17 @@ function MapWorkspace() {
   const [mode, setMode] = useState<Mode>('point')
   const [point, setPoint] = useState<Point | null>(null)
   const [clickedId, setClickedId] = useState<string | null>(null)
+  // The feature whose attributes are shown, and whether the pointer is over one.
+  const [picked, setPicked] = useState<PickedFeature | null>(null)
+  const [overFeature, setOverFeature] = useState(false)
+  // What each drawn layer holds right now, as the API returned it. The map
+  // hands a clicked feature back with nested values turned into text and
+  // nulls dropped; the card shows the file's own values, looked up here.
+  const drawnData = useRef(new globalThis.Map<string, FeatureCollection>())
+  const onLayerData = useCallback((layerId: string, data: FeatureCollection | null) => {
+    if (data) drawnData.current.set(layerId, data)
+    else drawnData.current.delete(layerId)
+  }, [])
   // The semantic question, kept here so switching modes and back finds the
   // matches where they were.
   const [question, setQuestion] = useState('')
@@ -168,6 +191,17 @@ function MapWorkspace() {
     tokens.layers,
   )
   const map = useRef<MapRef | null>(null)
+  // Shown layers can be clicked; a hidden layer has nothing to click.
+  const clickableLayerIds = useMemo(
+    () =>
+      layers
+        .filter((layer) => layer.visible)
+        .flatMap((layer) => CLICKABLE_PARTS.map((part) => `asset-${layer.id}-${part}`)),
+    [layers],
+  )
+  const pickedLayer = picked
+    ? layers.find((layer) => layer.id === picked.layerId && layer.visible)
+    : undefined
 
   /**
    * Record what the map is looking at, so the drawn layers can be read for it.
@@ -272,8 +306,15 @@ function MapWorkspace() {
   )
 
   function onMapClick(event: MapLayerMouseEvent) {
-    // Only point mode inspects; navigate leaves clicks to the map, and in
-    // draw-area mode they belong to the draw tool.
+    // In draw-area mode every click belongs to the draw tool.
+    if (mode === 'area') return
+    // The feature card sits inside the map, so a click on it arrives here too.
+    if (insideFeatureCard(event.originalEvent?.target)) return
+    // A click on a drawn feature shows that feature's attributes, in every
+    // other mode; a click anywhere else closes them.
+    setPicked(pickFeature(event, drawnData.current))
+    // Only point mode goes on to inspect the place; navigate and semantic
+    // leave the rest of the click to the map.
     if (mode !== 'point') return
     select(null)
     // A point and an area are one selection: choosing a point drops the area,
@@ -446,6 +487,9 @@ function MapWorkspace() {
     if (drawnArea) context.area = serializeArea(drawnArea)
     else if (point) context.point = [point.lon, point.lat]
     if (selectedId) context.asset_id = selectedId
+    if (picked && pickedLayer) {
+      context.feature = featureForAsk(pickedLayer.assetId, picked.properties)
+    }
     return context
   }
 
@@ -527,6 +571,7 @@ function MapWorkspace() {
       context: getAskContext(),
       scope: askScope,
       assetSelected: selectedId !== null,
+      featureClicked: Boolean(picked && pickedLayer),
     })
   const fromWindow = useRef<(message: AskMessage) => void>(() => {})
   const onWindowMessage = (message: AskMessage) => {
@@ -570,7 +615,24 @@ function MapWorkspace() {
   useEffect(() => {
     if (poppedOut) sendContext()
     // eslint-disable-next-line react-hooks/exhaustive-deps -- sendContext reads these
-  }, [poppedOut, drawnArea, point, selectedId])
+  }, [poppedOut, drawnArea, point, selectedId, picked, pickedLayer?.id])
+
+  /**
+   * "Tell me more" on a clicked feature (docs/adr/043): open Ask and ask
+   * about it. The feature's attributes travel in the question's context, as
+   * they do for any question asked while its card is open.
+   */
+  function askAboutFeature() {
+    if (poppedOut) {
+      sendContext()
+      postAsk({ type: 'ask', prompt: TELL_ME_MORE })
+      window.open('', WINDOW_NAME)?.focus()
+      return
+    }
+    setAskOpen(true)
+    ask.markRead()
+    ask.send(TELL_ME_MORE)
+  }
 
   function popOut() {
     const opened = window.open(
@@ -592,12 +654,21 @@ function MapWorkspace() {
           initialViewState={HOME_VIEW}
           mapStyle={OSM}
           onClick={onMapClick}
+          interactiveLayerIds={clickableLayerIds}
+          onMouseEnter={() => setOverFeature(true)}
+          onMouseLeave={() => setOverFeature(false)}
           onLoad={onLoad}
           onMoveEnd={() => {
             onMoveEnd()
             if (poppedOut) sendContext()
           }}
-          cursor={mode === 'navigate' || mode === 'semantic' ? 'grab' : 'crosshair'}
+          cursor={
+            mode !== 'area' && overFeature
+              ? 'pointer'
+              : mode === 'navigate' || mode === 'semantic'
+                ? 'grab'
+                : 'crosshair'
+          }
           style={{ position: 'absolute', inset: 0 }}
         >
           {point ? (
@@ -610,8 +681,26 @@ function MapWorkspace() {
               layer={layer}
               color={colors.get(layer.id) ?? tokens.result}
               bubbles={bubbles}
+              onData={onLayerData}
             />
           ))}
+
+          {/*
+          The clicked feature's attributes, anchored to where it was clicked.
+          Only while its layer is still drawn and shown.
+        */}
+          {picked && pickedLayer ? (
+            <Marker longitude={picked.lon} latitude={picked.lat} anchor="bottom">
+              <FeatureCard
+                label={pickedLayer.label}
+                color={colors.get(pickedLayer.id) ?? tokens.result}
+                properties={picked.properties}
+                onClose={() => setPicked(null)}
+                onAsk={askAboutFeature}
+                asking={ask.streaming}
+              />
+            </Marker>
+          ) : null}
 
           {/*
           After the layers, so the outline sits on top of what it scopes. The
@@ -739,6 +828,7 @@ function MapWorkspace() {
           ask={ask}
           scope={askScope}
           assetSelected={selectedId !== null}
+          featureClicked={Boolean(picked && pickedLayer)}
           onClose={() => setAskOpen(false)}
           onSelectAsset={select}
           onFrame={fit}
@@ -865,14 +955,45 @@ const outlineWidth: ExpressionSpecification = [
   8,
 ]
 
+/** True when a click came from inside a feature card, so the map leaves it alone. */
+function insideFeatureCard(target: EventTarget | null | undefined): boolean {
+  return target instanceof Element && target.closest('[data-feature-card]') !== null
+}
+
+/**
+ * The drawn feature under a click, or null when the click hit none.
+ *
+ * The map names the layer part that was hit (`asset-<layer id>-fill`) and the
+ * feature's number in that layer's data. The attributes come from that data,
+ * not from the map's copy, which has lost nulls and nested values.
+ */
+function pickFeature(
+  event: MapLayerMouseEvent,
+  drawn: ReadonlyMap<string, FeatureCollection>,
+): PickedFeature | null {
+  const hit = event.features?.[0]
+  const layerId = hit ? CLICKABLE_PART.exec(hit.layer.id)?.[1] : undefined
+  if (!hit || !layerId) return null
+  const original = typeof hit.id === 'number' ? drawn.get(layerId)?.features[hit.id] : undefined
+  return {
+    layerId,
+    lon: event.lngLat.lng,
+    lat: event.lngLat.lat,
+    properties: (original?.properties ?? hit.properties ?? {}) as Record<string, unknown>,
+  }
+}
+
 function DrawnLayer({
   layer,
   color,
   bubbles,
+  onData,
 }: {
   layer: ActiveLayer
   color: string
   bubbles: boolean
+  /** Told what the layer holds, so a clicked feature's own values can be found. */
+  onData: (layerId: string, data: FeatureCollection | null) => void
 }) {
   // Only a shown layer reads. Hiding a layer is still a paint change and never
   // a fetch (docs/adr/008). Moving the map is a fetch, unless an area is drawn
@@ -880,13 +1001,19 @@ function DrawnLayer({
   const { features } = useAssetFeatures(layer.assetId, layer.visible, layer.scope)
   const data = useMemo(() => toFeatureCollection(features), [features])
   const markers = useMemo(() => markerPoints(data), [data])
+  useEffect(() => {
+    onData(layer.id, data)
+    return () => onData(layer.id, null)
+  }, [onData, layer.id, data])
   const visibility = layer.visible ? 'visible' : 'none'
   // The Bubble view button turns the zoomed-out bubbles off for every layer.
   const bubbleVisibility = layer.visible && bubbles ? 'visible' : 'none'
 
   return (
     <>
-      <Source id={`asset-${layer.id}`} type="geojson" data={data}>
+      {/* generateId numbers the features by their place in `data`, which is how
+          a clicked one is found again (pickFeature). */}
+      <Source id={`asset-${layer.id}`} type="geojson" data={data} generateId>
         <Layer
           id={`asset-${layer.id}-fill`}
           type="fill"

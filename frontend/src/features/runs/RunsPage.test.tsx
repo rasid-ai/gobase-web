@@ -271,6 +271,94 @@ describe('triggering a run', () => {
   })
 })
 
+describe('stopping a run', () => {
+  const STOP_URL = `POST /api/runs/${RUN_ID}/stop`
+  const running = () => ({
+    status: 200,
+    body: { results: [run({ status: 'STARTED', duration_seconds: null })], next_cursor: null },
+  })
+
+  it('is invisible to a Viewer', async () => {
+    mockFetch({ ...session('viewer'), [LIST_URL]: running() })
+    renderApp('/runs')
+
+    await screen.findByText('11111111')
+    expect(screen.queryByRole('button', { name: 'Stop run' })).not.toBeInTheDocument()
+  })
+
+  it('is not offered when no run is in progress', async () => {
+    mockFetch({
+      ...session('admin'),
+      [LIST_URL]: { status: 200, body: { results: [run()], next_cursor: null } },
+    })
+    renderApp('/runs')
+
+    await screen.findByText('11111111')
+    expect(screen.queryByRole('button', { name: 'Stop run' })).not.toBeInTheDocument()
+  })
+
+  it('stops nothing until an Admin confirms', async () => {
+    const { calls } = mockFetch({ ...session('admin'), [LIST_URL]: running() })
+    renderApp('/runs')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Stop run' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent('Stop run 11111111?')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Keep running' }))
+
+    expect(calls).not.toContain(STOP_URL)
+  })
+
+  it('asks the API to stop that run once the Admin confirms', async () => {
+    const { calls } = mockFetch({
+      ...session('admin'),
+      [LIST_URL]: running(),
+      [STOP_URL]: { status: 202, body: { id: RUN_ID, status: 'CANCELING' } },
+    })
+    renderApp('/runs')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Stop run' }))
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Stop run' }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Run 11111111 is stopping.')
+    expect(calls).toContain(STOP_URL)
+  })
+
+  it('says so when the run had already ended', async () => {
+    mockFetch({
+      ...session('admin'),
+      [LIST_URL]: running(),
+      [STOP_URL]: {
+        status: 409,
+        body: { detail: 'This run is not in progress', status: 'SUCCESS' },
+      },
+    })
+    renderApp('/runs')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Stop run' }))
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Stop run' }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Run 11111111 had already ended.')
+  })
+
+  it('reports that nothing was stopped when the pipeline service is down', async () => {
+    mockFetch({
+      ...session('admin'),
+      [LIST_URL]: running(),
+      [STOP_URL]: { status: 503, body: { detail: 'Dagster is unreachable' } },
+    })
+    renderApp('/runs')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Stop run' }))
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Stop run' }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent('the run was not stopped')
+  })
+})
+
 describe('the event log', () => {
   it('is not fetched until it is asked for', async () => {
     const { calls } = mockFetch({

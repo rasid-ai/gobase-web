@@ -24,6 +24,7 @@ from .serializers import (
     RunListSerializer,
     RunLogsSerializer,
     RunProgressSerializer,
+    StoppedRunSerializer,
 )
 
 logger = logging.getLogger(__name__)
@@ -250,3 +251,45 @@ class RunTriggerView(APIView):
         # The audit line for a manual launch: who, and what it started.
         logger.info("%s launched job %s as run %s", request.user.username, job_name, launched["id"])
         return Response(LaunchedRunSerializer(launched).data, status=status.HTTP_202_ACCEPTED)
+
+
+class RunStopView(APIView):
+    """Stop one unfinished run. Admin only (docs/adr/041)."""
+
+    permission_classes = [IsAdmin]
+
+    @extend_schema(
+        request=None,
+        responses={
+            202: StoppedRunSerializer,
+            403: OpenApiResponse(description="Viewers may not stop runs."),
+            404: OpenApiResponse(description="No run with that id."),
+            409: OpenApiResponse(description="The run is not in progress."),
+            502: OpenApiResponse(description="Dagster returned an error."),
+            503: OpenApiResponse(description="Dagster is unreachable."),
+        },
+        operation_id="runs_stop",
+        summary="Stop a pipeline run",
+        tags=["runs"],
+    )
+    def post(self, request, run_id):
+        run_id = str(run_id)
+
+        # Ask first, so a finished run is a plain 409 and not whatever error
+        # Dagster words for it. The run can still end between this and the
+        # stop; Dagster then refuses and that is a 502.
+        detail = _ask(dagster.get_run, run_id)
+        if detail is None:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+        if detail["status"] not in dagster.IN_PROGRESS_STATUSES:
+            return Response(
+                {"detail": "This run is not in progress", "status": detail["status"]},
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        stopped = _ask(dagster.terminate_run, run_id)
+        if stopped is None:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+        # The audit line for a stop: who, and which run.
+        logger.info("%s stopped run %s", request.user.username, run_id)
+        return Response(StoppedRunSerializer(stopped).data, status=status.HTTP_202_ACCEPTED)

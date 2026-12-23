@@ -3,7 +3,8 @@
 Everything above this speaks in portal terms: ISO timestamps, a named trigger,
 a duration in seconds. The schema this maps onto, and the quirks it works
 around, are in context/integrations/dagster.md; docs/adr/004 explains why the
-GraphQL API is the only way in and why `launchRun` is the only write.
+GraphQL API is the only way in. The portal makes two writes: `launchRun`, and
+`terminateRun` to stop a run (docs/adr/041).
 
 Plain HTTP rather than the `dagster-graphql` package: that package has no
 public method for an arbitrary query like `runsOrError`, so using it would mean
@@ -122,6 +123,22 @@ mutation Launch($executionParams: ExecutionParams!) {
     ... on PresetNotFoundError { message }
     ... on ConflictingExecutionParamsError { message }
     ... on NoModeProvidedError { message }
+    ... on PythonError { message }
+  }
+}
+"""
+
+# SAFE_TERMINATE asks the run to stop and lets it clean up; the run goes to
+# CANCELING, then CANCELED. The other policy only marks the run canceled and
+# can leave its process running, so the portal never sends it (docs/adr/041).
+_TERMINATE_RUN = """
+mutation Terminate($runId: String!) {
+  terminateRun(runId: $runId, terminatePolicy: SAFE_TERMINATE) {
+    __typename
+    ... on TerminateRunSuccess { run { runId status } }
+    ... on TerminateRunFailure { message }
+    ... on RunNotFoundError { message }
+    ... on UnauthorizedError { message }
     ... on PythonError { message }
   }
 }
@@ -344,7 +361,7 @@ def _first_failure(run_id: str) -> str | None:
 
 
 def launch_run(job_name: str) -> dict:
-    """Start one run of `job_name`. The only write the portal ever makes."""
+    """Start one run of `job_name`."""
     data = _post(
         _LAUNCH_RUN,
         {
@@ -359,3 +376,17 @@ def launch_run(job_name: str) -> dict:
     )
     launched = _branch(data, "launchRun", "LaunchRunSuccess")
     return {"id": launched["run"]["runId"], "status": launched["run"]["status"]}
+
+
+def terminate_run(run_id: str) -> dict | None:
+    """Ask Dagster to stop one run. None if there is no such run.
+
+    The answer comes back as soon as Dagster has passed the request on: the
+    run is then CANCELING, and CANCELED once its process has ended. A run
+    Dagster cannot stop (it has already finished, say) is a DagsterError.
+    """
+    data = _post(_TERMINATE_RUN, {"runId": run_id})
+    stopped = _branch(data, "terminateRun", "TerminateRunSuccess")
+    if stopped is None:
+        return None
+    return {"id": stopped["run"]["runId"], "status": stopped["run"]["status"]}

@@ -65,6 +65,21 @@ did not answer — offering an action that cannot succeed is worse than
 not offering it. A Viewer never sees the button, and is refused
 server-side regardless.
 
+## Stopping
+
+An Admin can stop a run that is in progress (docs/adr/041). While a run
+is queued, starting or running, a **Stop run** button shows beside **Run
+pipeline**. It names the newest unfinished run and asks for confirmation;
+dismissing the confirmation stops nothing.
+
+Stopping asks Dagster to end the run cleanly. The page then says the run
+is stopping; the run shows as Canceling, and as Canceled after a refresh
+once its process has ended. Files the run already finished are kept.
+
+A run that has already ended cannot be stopped: the server answers that
+it is not in progress, and the page says it had already ended. A Viewer
+never sees the button, and is refused server-side regardless.
+
 ## The event log
 
 A run's event log is read separately, a page at a time, and only when

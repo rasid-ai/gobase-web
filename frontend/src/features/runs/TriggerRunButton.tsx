@@ -72,8 +72,8 @@ export function TriggerRunButton({
       <DialogContent aria-describedby={undefined}>
         <DialogTitle>Start the ingestion pipeline now?</DialogTitle>
         <DialogDescription>
-          This runs the full weekly pipeline once, outside its schedule. It cannot be stopped from
-          the portal.
+          This runs the full weekly pipeline once, outside its schedule. An Admin can stop it from
+          this page while it runs.
         </DialogDescription>
         <DialogFooter>
           <DialogClose asChild>

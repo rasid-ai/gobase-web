@@ -12,7 +12,15 @@ import type { AskScope } from './AskPanel'
  */
 export type AskMessage =
   // The map, on load and on every change of what "here" is.
-  | { type: 'context'; context: AskContextRequest; scope: AskScope; assetSelected: boolean }
+  | {
+      type: 'context'
+      context: AskContextRequest
+      scope: AskScope
+      assetSelected: boolean
+      featureClicked: boolean
+    }
+  // The map asks a question in the window: "Tell me more" on a clicked feature.
+  | { type: 'ask'; prompt: string }
   // The map is closing or has gone: questions are about nothing in particular.
   | { type: 'map-gone' }
   // The window opened, or the map loaded and asks whether a window is there.

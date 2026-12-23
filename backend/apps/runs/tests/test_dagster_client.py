@@ -224,6 +224,52 @@ def test_a_conflicting_launch_is_an_error_branch():
             dagster.launch_run("weekly_pipeline")
 
 
+def test_stop_asks_for_a_safe_terminate_of_that_run():
+    with patch("apps.runs.dagster.httpx.post") as post:
+        post.return_value = _answer(
+            {
+                "data": {
+                    "terminateRun": {
+                        "__typename": "TerminateRunSuccess",
+                        "run": {"runId": "abc", "status": "CANCELING"},
+                    }
+                }
+            }
+        )
+        stopped = dagster.terminate_run("abc")
+
+    sent = post.call_args.kwargs["json"]
+    assert sent["variables"] == {"runId": "abc"}
+    # Never the policy that only marks the run canceled (docs/adr/041).
+    assert "SAFE_TERMINATE" in sent["query"]
+    assert "MARK_AS_CANCELED_IMMEDIATELY" not in sent["query"]
+    assert stopped == {"id": "abc", "status": "CANCELING"}
+
+
+def test_a_run_dagster_cannot_stop_is_an_error_branch():
+    with patch("apps.runs.dagster.httpx.post") as post:
+        post.return_value = _answer(
+            {
+                "data": {
+                    "terminateRun": {
+                        "__typename": "TerminateRunFailure",
+                        "message": "Run is not in a state that can be terminated",
+                    }
+                }
+            }
+        )
+        with pytest.raises(dagster.DagsterError, match="cannot|can be terminated"):
+            dagster.terminate_run("abc")
+
+
+def test_stopping_a_run_dagster_does_not_know_is_none():
+    with patch("apps.runs.dagster.httpx.post") as post:
+        post.return_value = _answer(
+            {"data": {"terminateRun": {"__typename": "RunNotFoundError", "message": "no run"}}}
+        )
+        assert dagster.terminate_run("abc") is None
+
+
 def test_a_step_filter_reads_on_until_it_has_lines_of_that_step():
     def event(step, message):
         return {
