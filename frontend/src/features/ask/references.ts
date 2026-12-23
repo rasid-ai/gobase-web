@@ -122,7 +122,11 @@ export function groupReferences(
     }
 
     // One per distinct place and filter: an answer may count several of one asset.
-    if (reference.kind === 'layer') layers.set(layerId(assetId, layerScopeOf(reference)), reference)
+    // A count of 0 has nothing to draw, so no layer chip (gobase-agent ADR-014);
+    // the asset is still cited.
+    if (reference.kind === 'layer' && reference.total !== 0) {
+      layers.set(layerId(assetId, layerScopeOf(reference)), reference)
+    }
   }
 
   // A document cited at p. 14 and also handed over as an asset is one source,

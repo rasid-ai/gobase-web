@@ -135,7 +135,7 @@ def test_logs_page_through_the_event_stream(as_viewer):
     assert response.status_code == 200
     assert response.data["has_more"] is True
     assert response.data["events"][0]["error"]["stack"] == ["line one"]
-    assert logs.call_args.kwargs == {"cursor": "c1", "limit": 50}
+    assert logs.call_args.kwargs == {"cursor": "c1", "limit": 50, "step": None}
 
 
 def test_logs_for_an_unknown_run_are_404(as_viewer):
@@ -213,3 +213,94 @@ def test_the_in_flight_guard_asks_about_unfinished_statuses_only(as_admin):
 def test_an_unreachable_dagster_fails_the_trigger_with_503(as_admin):
     with patch("apps.runs.views.dagster.list_runs", side_effect=dagster.DagsterUnavailable("down")):
         assert as_admin.post("/api/runs/trigger").status_code == 503
+
+
+# --- progress (docs/adr/040) ------------------------------------------------
+
+
+def _step(key, status, duration=None):
+    return {
+        "step_key": key,
+        "status": status,
+        "started_at": "2025-09-04T15:33:30+00:00",
+        "ended_at": None,
+        "duration_seconds": duration,
+    }
+
+
+def test_progress_joins_step_status_and_file_counts(as_viewer):
+    from datetime import UTC, datetime
+
+    detail = portal_run(status="STARTED")
+    detail["steps"] = [
+        _step("bronze_sync", "SUCCESS", 12.0),
+        _step("silver_documents", "IN_PROGRESS"),
+    ]
+    rows = [
+        {
+            "step": "silver_documents",
+            "total": 400,
+            "done": 100,
+            "counts": {"made": 60, "unchanged": 38, "failed": 2},
+            "per_file": 3.0,
+            "left_s": 900.0,
+            "elapsed_s": 300.0,
+            "finished": False,
+            "updated_at": datetime(2025, 9, 4, 16, 0, tzinfo=UTC),
+        }
+    ]
+    with (
+        patch("apps.runs.views.dagster.get_run", return_value=detail),
+        patch("apps.runs.views.kb.run_progress", return_value=rows),
+    ):
+        response = as_viewer.get(f"/api/runs/{RUN_ID}/progress")
+
+    assert response.status_code == 200
+    body = response.data
+    assert body["live"] is True
+    assert body["steps_done"] == 1 and body["steps_started"] == 2
+    assert body["files"] == {"total": 400, "done": 100}
+    sync, docs = body["steps"]
+    assert sync["total"] is None and sync["status"] == "SUCCESS"
+    assert docs["left"] == 300
+    assert docs["counts"] == {"made": 60, "moved": 0, "unchanged": 38, "failed": 2}
+    assert docs["finish_at"].startswith("2025-09-04T16:15")
+
+
+def test_a_finished_run_is_not_live_and_has_no_time_left(as_viewer):
+    from datetime import UTC, datetime
+
+    detail = portal_run(status="SUCCESS")
+    detail["steps"] = [_step("silver_vector", "SUCCESS", 40.0)]
+    rows = [
+        {
+            "step": "silver_vector",
+            "total": 10,
+            "done": 10,
+            "counts": {"made": 10},
+            "per_file": 4.0,
+            "left_s": None,
+            "elapsed_s": 40.0,
+            "finished": True,
+            "updated_at": datetime(2025, 9, 4, 16, 0, tzinfo=UTC),
+        }
+    ]
+    with (
+        patch("apps.runs.views.dagster.get_run", return_value=detail),
+        patch("apps.runs.views.kb.run_progress", return_value=rows),
+    ):
+        body = as_viewer.get(f"/api/runs/{RUN_ID}/progress").data
+    assert body["live"] is False
+    assert body["steps"][0]["seconds_left"] is None and body["steps"][0]["left"] == 0
+
+
+def test_progress_for_an_unknown_run_is_404(as_viewer):
+    with patch("apps.runs.views.dagster.get_run", return_value=None):
+        assert as_viewer.get(f"/api/runs/{RUN_ID}/progress").status_code == 404
+
+
+def test_the_log_can_be_read_for_one_step(as_viewer):
+    page = {"events": [], "next_cursor": "c9", "has_more": False}
+    with patch("apps.runs.views.dagster.get_run_logs", return_value=page) as logs:
+        as_viewer.get(f"/api/runs/{RUN_ID}/logs?step=silver_documents")
+    assert logs.call_args.kwargs["step"] == "silver_documents"

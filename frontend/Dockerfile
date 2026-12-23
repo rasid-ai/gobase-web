@@ -23,6 +23,9 @@ CMD ["pnpm", "dev", "--host", "0.0.0.0"]
 
 # ---- build: type-check and bundle ------------------------------------------
 FROM deps AS build
+# Basemap tile URL baked into the bundle. Empty keeps OpenStreetMap's public
+# tiles; docker-compose.offline.yml sets it to the bundled tile server.
+ARG VITE_BASEMAP_TILES=
 COPY . .
 RUN pnpm build
 

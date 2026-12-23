@@ -586,6 +586,30 @@ paths:
         '400':
           description: A filter that cannot be read, half a point, or more than one
             place.
+  /api/catalog/file-stats:
+    get:
+      operationId: catalog_file_stats
+      description: |-
+        What the agent can read of the uploaded files (docs/adr/039).
+
+        The data platform counts every file in bronze after each run and saves
+        the answer in the `file_stats` table; this reads its newest row, so the
+        panel opens at once. Nothing here lists the lake.
+      summary: What the agent can read, by category, type and dataset
+      tags:
+      - catalog
+      security:
+      - jwtAuth: []
+      - apiKeyAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileStats'
+          description: ''
+        '404':
+          description: 'No stats yet: they are made after the next run.'
   /api/catalog/passages:
     get:
       operationId: catalog_passages
@@ -1422,6 +1446,11 @@ paths:
           type: string
           format: uuid
         required: true
+      - in: query
+        name: step
+        schema:
+          type: string
+        description: Only this step's lines, e.g. silver_documents.
       tags:
       - runs
       security:
@@ -1436,6 +1465,36 @@ paths:
           description: ''
         '400':
           description: Bad limit.
+        '404':
+          description: No run with that id.
+        '502':
+          description: Dagster returned an error.
+        '503':
+          description: Dagster is unreachable.
+  /api/runs/{run_id}/progress:
+    get:
+      operationId: runs_progress
+      description: 'How far a run is: each step''s status, and files done and left.'
+      summary: Run progress
+      parameters:
+      - in: path
+        name: run_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - runs
+      security:
+      - jwtAuth: []
+      - apiKeyAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunProgress'
+          description: ''
         '404':
           description: No run with that id.
         '502':
@@ -1812,6 +1871,28 @@ components:
       - asset_id
       - sample
       - total
+    CategoryEnum:
+      enum:
+      - vectors
+      - rasters
+      - images
+      - documents
+      - audio
+      - video
+      - tabular
+      - cad
+      - other
+      type: string
+      description: |-
+        * `vectors` - vectors
+        * `rasters` - rasters
+        * `images` - images
+        * `documents` - documents
+        * `audio` - audio
+        * `video` - video
+        * `tabular` - tabular
+        * `cad` - cad
+        * `other` - other
     ChangePasswordRequest:
       type: object
       properties:
@@ -2416,6 +2497,251 @@ components:
       - time_end
       - time_start
       - topic_path
+    FileStateCounts:
+      type: object
+      description: 'One number per state: how many files (or bytes) are in it.'
+      properties:
+        readable:
+          type: integer
+          readOnly: true
+          description: The agent can read the content.
+        not_supported:
+          type: integer
+          readOnly: true
+          description: Kept, but GoBase cannot read this type yet.
+        failed:
+          type: integer
+          readOnly: true
+          description: A step hit an error.
+        waiting:
+          type: integer
+          readOnly: true
+          description: Supported, but no run has finished it yet.
+      required:
+      - failed
+      - not_supported
+      - readable
+      - waiting
+    FileStats:
+      type: object
+      description: |-
+        What the agent can read of the uploaded files, saved after the last run
+        (docs/adr/039). Rows come largest first.
+      properties:
+        made_at:
+          type: string
+          format: date-time
+          readOnly: true
+          description: When the stats were made.
+        run_id:
+          type: string
+          readOnly: true
+          nullable: true
+          description: The Dagster run they were made after.
+        run_status:
+          readOnly: true
+          nullable: true
+          description: |-
+            How that run ended. Null when the stats were made by hand.
+
+            * `success` - success
+            * `failure` - failure
+            * `canceled` - canceled
+          oneOf:
+          - $ref: '#/components/schemas/RunStatusEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        totals:
+          allOf:
+          - $ref: '#/components/schemas/FileStatsTotals'
+          readOnly: true
+        categories:
+          type: array
+          items:
+            $ref: '#/components/schemas/FileStatsRow'
+          readOnly: true
+        file_types:
+          type: array
+          items:
+            $ref: '#/components/schemas/FileStatsRow'
+          readOnly: true
+        datasets:
+          type: array
+          items:
+            $ref: '#/components/schemas/FileStatsRow'
+          readOnly: true
+        notes:
+          type: object
+          additionalProperties:
+            type: string
+          readOnly: true
+          description: 'Per extension: why files of that type are not read.'
+        helper_files:
+          allOf:
+          - $ref: '#/components/schemas/FileStatsHelper'
+          readOnly: true
+          description: Parts of other files (.dbf, .tfw, files inside a .gdb). Not
+            counted as files.
+        failures:
+          type: array
+          items:
+            $ref: '#/components/schemas/FileStatsFailure'
+          readOnly: true
+          description: The failed files, up to 5,000.
+        failure_labels:
+          type: array
+          items:
+            $ref: '#/components/schemas/FileStatsLabel'
+          readOnly: true
+          description: How many listed failures carry each label.
+        failures_total:
+          type: integer
+          readOnly: true
+      required:
+      - categories
+      - datasets
+      - failure_labels
+      - failures
+      - failures_total
+      - file_types
+      - helper_files
+      - made_at
+      - notes
+      - run_id
+      - run_status
+      - totals
+    FileStatsFailure:
+      type: object
+      description: One file that failed, and why.
+      properties:
+        path:
+          type: string
+          readOnly: true
+          description: Its path in bronze.
+        category:
+          allOf:
+          - $ref: '#/components/schemas/CategoryEnum'
+          readOnly: true
+        extension:
+          type: string
+          readOnly: true
+        dataset:
+          type: string
+          readOnly: true
+        step:
+          allOf:
+          - $ref: '#/components/schemas/StepEnum'
+          readOnly: true
+          description: |-
+            convert: making the readable copy. catalog: reading that copy into the catalog.
+
+            * `convert` - convert
+            * `catalog` - catalog
+        label:
+          type: string
+          readOnly: true
+          description: The error in plain words, e.g. "The GPU ran out of memory".
+        reason:
+          type: string
+          readOnly: true
+          description: The error, as the step logged it.
+      required:
+      - category
+      - dataset
+      - extension
+      - label
+      - path
+      - reason
+      - step
+    FileStatsHelper:
+      type: object
+      properties:
+        files:
+          type: integer
+          readOnly: true
+        bytes:
+          type: integer
+          readOnly: true
+      required:
+      - bytes
+      - files
+    FileStatsLabel:
+      type: object
+      properties:
+        label:
+          type: string
+          readOnly: true
+        files:
+          type: integer
+          readOnly: true
+      required:
+      - files
+      - label
+    FileStatsRow:
+      type: object
+      description: One category, file type or dataset, split by state.
+      properties:
+        name:
+          type: string
+          readOnly: true
+          description: A category ("vectors"), an extension without the dot ("pdf"),
+            or a dataset.
+        category:
+          readOnly: true
+          nullable: true
+          description: |-
+            For a file type: the category it is counted in. Null otherwise.
+
+            * `vectors` - vectors
+            * `rasters` - rasters
+            * `images` - images
+            * `documents` - documents
+            * `audio` - audio
+            * `video` - video
+            * `tabular` - tabular
+            * `cad` - cad
+            * `other` - other
+          oneOf:
+          - $ref: '#/components/schemas/CategoryEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        files:
+          allOf:
+          - $ref: '#/components/schemas/FileStateCounts'
+          readOnly: true
+        bytes:
+          allOf:
+          - $ref: '#/components/schemas/FileStateCounts'
+          readOnly: true
+      required:
+      - bytes
+      - category
+      - files
+      - name
+    FileStatsTotals:
+      type: object
+      properties:
+        files:
+          allOf:
+          - $ref: '#/components/schemas/FileStateCounts'
+          readOnly: true
+        bytes:
+          allOf:
+          - $ref: '#/components/schemas/FileStateCounts'
+          readOnly: true
+      required:
+      - bytes
+      - files
+    FilesProgress:
+      type: object
+      properties:
+        total:
+          type: integer
+          readOnly: true
+        done:
+          type: integer
+          readOnly: true
+      required:
+      - done
+      - total
     Health:
       type: object
       properties:
@@ -2545,6 +2871,9 @@ components:
       required:
       - role
       - username
+    NullEnum:
+      enum:
+      - null
     Passage:
       type: object
       description: One passage of a document that matched the question.
@@ -3068,6 +3397,49 @@ components:
       - events
       - has_more
       - next_cursor
+    RunProgress:
+      type: object
+      description: 'How far a run is: per step, and in files across the silver steps.'
+      properties:
+        run_status:
+          type: string
+          readOnly: true
+        live:
+          type: boolean
+          readOnly: true
+          description: 'True while the run has not finished: ask again in a few seconds.'
+        steps:
+          type: array
+          items:
+            $ref: '#/components/schemas/StepProgress'
+          readOnly: true
+        steps_done:
+          type: integer
+          readOnly: true
+        steps_started:
+          type: integer
+          readOnly: true
+        files:
+          allOf:
+          - $ref: '#/components/schemas/FilesProgress'
+          readOnly: true
+      required:
+      - files
+      - live
+      - run_status
+      - steps
+      - steps_done
+      - steps_started
+    RunStatusEnum:
+      enum:
+      - success
+      - failure
+      - canceled
+      type: string
+      description: |-
+        * `success` - success
+        * `failure` - failure
+        * `canceled` - canceled
     RunStep:
       type: object
       description: |-
@@ -3242,6 +3614,108 @@ components:
       required:
       - embedder
       - results
+    StepCounts:
+      type: object
+      properties:
+        made:
+          type: integer
+          readOnly: true
+        moved:
+          type: integer
+          readOnly: true
+        unchanged:
+          type: integer
+          readOnly: true
+        failed:
+          type: integer
+          readOnly: true
+      required:
+      - failed
+      - made
+      - moved
+      - unchanged
+    StepEnum:
+      enum:
+      - convert
+      - catalog
+      type: string
+      description: |-
+        * `convert` - convert
+        * `catalog` - catalog
+    StepProgress:
+      type: object
+      description: |-
+        One step: its Dagster status, and the file counts a silver step reports
+        (null for steps that report none, like the catalog steps).
+      properties:
+        step_key:
+          type: string
+          readOnly: true
+        status:
+          type: string
+          readOnly: true
+          nullable: true
+        started_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        duration_seconds:
+          type: number
+          format: double
+          readOnly: true
+          nullable: true
+        total:
+          type: integer
+          readOnly: true
+          nullable: true
+        done:
+          type: integer
+          readOnly: true
+          nullable: true
+        left:
+          type: integer
+          readOnly: true
+          nullable: true
+        counts:
+          allOf:
+          - $ref: '#/components/schemas/StepCounts'
+          readOnly: true
+          nullable: true
+        seconds_per_file:
+          type: number
+          format: double
+          readOnly: true
+          nullable: true
+        seconds_left:
+          type: number
+          format: double
+          readOnly: true
+          nullable: true
+        finish_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+          description: When the step should end, at its current speed.
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+      required:
+      - counts
+      - done
+      - duration_seconds
+      - finish_at
+      - left
+      - seconds_left
+      - seconds_per_file
+      - started_at
+      - status
+      - step_key
+      - total
+      - updated_at
     Trigger:
       type: object
       description: |-

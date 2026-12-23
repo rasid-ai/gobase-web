@@ -133,6 +133,26 @@ The conversation lives with the page, not the panel: closing the panel keeps
 an answer streaming, and an answer that ends while it is closed puts a dot on
 the Ask toggle.
 
+## Width and the Ask window
+
+**Built (2026-12-09), docs/adr/035.** The docked panel opens 34rem wide. Its
+left edge resizes it (drag, or arrow keys) between 24rem and 60 % of the
+window, and the width is kept in the browser for the next visit.
+
+The pop-out button in the header moves the conversation to its own window,
+`/ask?session=<id>`, for a second screen. The docked panel closes; the Ask
+toggle then brings the window forward. The map tab keeps sending the window
+what "here" is, and the window's answers still draw layers and move the map
+in the map tab. Closing the window docks the conversation again. Checked in
+vitest; **not yet checked in a browser by hand.**
+
+## Opening a cited document
+
+A PDF opens at the cited page; a recording plays from the cited second
+(docs/adr/034). A Word, PowerPoint or Excel file is downloaded under its own
+name, and the chip names the place as "p. 4", "slide 3" or "sheet 2". A
+Markdown or text file opens as plain text (docs/adr/036).
+
 ## States
 
 Closed (the toggle, with its dot), empty session (a hint and three example

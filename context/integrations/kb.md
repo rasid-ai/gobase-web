@@ -203,6 +203,38 @@ All end with the asset's `dataset` column.
 The two `v_queryable_*` views already encode the `status = 'active'` filter and
 are the safer read surface where they fit.
 
+## `public.file_stats` — what the agent can read
+
+One row per Dagster run, written by the data platform's `file_stats` job
+when a run ends; the newest 20 are kept. Created with the first row, so it
+may not exist yet. The portal reads only the newest row (docs/adr/039).
+
+| Column | Meaning |
+|---|---|
+| `id` | bigserial; newest is highest |
+| `made_at` | when the stats were made |
+| `run_id` | the Dagster run they follow; null when made by hand |
+| `run_status` | `success`, `failure` or `canceled` |
+| `payload` | jsonb: `groups` (files and bytes per category, extension, dataset and state), `notes` (why a type is not read), `helper_files`, `failures` (up to 5,000: path, category, extension, dataset, step, reason) and `failures_total` |
+
+## `public.run_progress` — how far a run's silver steps are
+
+One row per (Dagster run, silver step), replaced every 5 seconds while
+the step works and once more when it ends. Rows older than 30 days are
+deleted. Created with the first row, so it may not exist yet. Read by
+`GET /api/runs/{id}/progress` (docs/adr/040).
+
+| Column | Meaning |
+|---|---|
+| `run_id`, `step` | the primary key: Dagster run id and step name (`silver_documents`) |
+| `total`, `done` | files to check in this step, and checked so far |
+| `counts` | jsonb: `made`, `moved`, `unchanged`, `failed` |
+| `per_file` | seconds per file over the last 100 files; null at the start |
+| `left_s` | seconds left at that speed; null when finished |
+| `elapsed_s` | seconds since the step started |
+| `finished` | true once the step has checked every file |
+| `updated_at` | when the row was last written |
+
 ## `public.ingest_runs`
 
 One row per ingestion run: `run_id`, `started_at`, `finished_at`, `source`, and

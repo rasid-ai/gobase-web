@@ -350,6 +350,10 @@ describe('drawing a vector asset', () => {
 
     expect(await filterOf('fill')).toContain('MultiPolygon')
     expect(await filterOf('line')).toContain('MultiLineString')
+    // Zoomed out, every polygon and line also has a dot (docs/adr/037).
+    expect(await filterOf('outline')).toContain('MultiPolygon')
+    expect(document.querySelector(`[data-layer="asset-${ASSET_ID}-markers"]`)).toBeTruthy()
+    expect(document.querySelector(`[data-layer="asset-${ASSET_ID}-clusters"]`)).toBeTruthy()
     expect(await filterOf('point')).toContain('MultiPoint')
   })
 
@@ -483,9 +487,48 @@ describe('managing drawn layers', () => {
     await waitFor(() => {
       const layer = document.querySelector(`[data-layer="asset-${ASSET_ID}-fill"]`)
       expect(layer?.getAttribute('data-visibility')).toBe('none')
+      // Hidden means its dots too.
+      const dots = document.querySelector(`[data-layer="asset-${ASSET_ID}-markers"]`)
+      expect(dots?.getAttribute('data-visibility')).toBe('none')
+      const clusters = document.querySelector(`[data-layer="asset-${ASSET_ID}-clusters"]`)
+      expect(clusters?.getAttribute('data-visibility')).toBe('none')
     })
     // Visibility is a paint concern, not a data one.
     expect(calls.filter((call) => call === DATA_URL).length).toBe(fetchesAfterDraw)
+  })
+
+  it('turns the bubbles off and on with the Bubble view button, and remembers it', async () => {
+    window.localStorage.removeItem('map.bubbles')
+    mockFetch({
+      ...session(),
+      ...pane(POINT),
+      [DATA_URL]: { status: 200, body: data() },
+    })
+    const user = userEvent.setup()
+    renderApp('/map')
+    await clickMap(user)
+    await user.click(screen.getByRole('button', { name: /^Draw roads$/ }))
+    const button = screen.getByRole('button', { name: /bubble view on/i })
+    expect(button).toHaveAttribute('aria-pressed', 'true')
+
+    await user.click(button)
+
+    await waitFor(() => {
+      const clusters = document.querySelector(`[data-layer="asset-${ASSET_ID}-clusters"]`)
+      expect(clusters?.getAttribute('data-visibility')).toBe('none')
+    })
+    const dots = document.querySelector(`[data-layer="asset-${ASSET_ID}-markers"]`)
+    expect(dots?.getAttribute('data-visibility')).toBe('none')
+    // The shapes themselves stay.
+    const fill = document.querySelector(`[data-layer="asset-${ASSET_ID}-fill"]`)
+    expect(fill?.getAttribute('data-visibility')).toBe('visible')
+    expect(window.localStorage.getItem('map.bubbles')).toBe('off')
+
+    await user.click(screen.getByRole('button', { name: /bubble view off/i }))
+    await waitFor(() => {
+      const clusters = document.querySelector(`[data-layer="asset-${ASSET_ID}-clusters"]`)
+      expect(clusters?.getAttribute('data-visibility')).toBe('visible')
+    })
   })
 
   it('removes one layer and clears them all', async () => {

@@ -591,6 +591,39 @@ def document_pdf(asset_id) -> dict | None:
     return found[0]
 
 
+_FILE_STATS_TABLE = "SELECT to_regclass('file_stats') IS NOT NULL AS made"
+_FILE_STATS = """
+    SELECT made_at, run_id, run_status, payload FROM file_stats
+    ORDER BY id DESC LIMIT 1
+"""
+
+
+def file_stats() -> dict | None:
+    """The newest file stats the data platform saved after a run, or None
+    before the first one (docs/adr/039). The table appears with the first
+    stats, so its absence is not an error."""
+    if not _rows(_FILE_STATS_TABLE, [])[0]["made"]:
+        return None
+    found = _rows(_FILE_STATS, [])
+    return found[0] if found else None
+
+
+_RUN_PROGRESS_TABLE = "SELECT to_regclass('run_progress') IS NOT NULL AS made"
+_RUN_PROGRESS = """
+    SELECT step, total, done, counts, per_file, left_s, elapsed_s, finished,
+           updated_at
+    FROM run_progress WHERE run_id = %s
+"""
+
+
+def run_progress(run_id: str) -> list[dict]:
+    """How far each silver step of a run is, as the data platform last wrote
+    it every few seconds (docs/adr/040). Empty before the table exists."""
+    if not _rows(_RUN_PROGRESS_TABLE, [])[0]["made"]:
+        return []
+    return _rows(_RUN_PROGRESS, [run_id])
+
+
 def document_chunks_uri(asset_id) -> str | None:
     """The chunk table of an active document, or None if it has no passages to read.
 

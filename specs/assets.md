@@ -266,3 +266,52 @@ nowhere to go.
   documents and three passages each, ranked by cosine alone.
 - **Highlighting the matching words in a passage's text.** The match is by
   meaning, and the index does not say which words carried it.
+
+## File stats
+
+A **File stats** button in the header opens a panel that slides in from the
+right, over the page and under the app header; it scrolls, and Esc or X
+closes it. It answers one question: how much of the uploaded data can the
+agent read, and why can it not read the rest? (docs/adr/039)
+
+- **The headline** says "The agent can read 62% of your files", with the
+  counts under it. **Files | Size** switches every number between file
+  counts and bytes.
+- **One bar** splits all files into four states, with a legend giving each
+  one's count and share:
+  - **Readable**: the agent can read the content.
+  - **Not supported yet**: kept, but not read. Each file type says why.
+  - **Failed**: a step hit an error.
+  - **Waiting for a run**: supported, but no run has finished it yet.
+
+  Clicking a state in the legend narrows every view to it.
+- **Tabs:** Categories, File types, Datasets, and Failed files.
+  - **Categories always come in one fixed order**, never sorted by size:
+    geospatial vectors, geospatial rasters, images, documents, audio,
+    video, tabular data, CAD drawings, other. Only categories with files
+    are shown. Focusing a state does not reorder them.
+  - **File types** are grouped under their category, in that same order,
+    with the largest type first inside each group.
+  - **Datasets** are listed largest first.
+  - **Bars** draw one bar per row. **Count** makes a bar's
+    length its size, to compare volume. **%** makes every bar full width,
+    to compare how readable each one is.
+  - **Pies** draw one ring per row (the 12 largest), with its readable
+    share under it.
+  - Opening a category shows its file types.
+- **Failed files** are grouped by a plain reason ("The GPU ran out of
+  memory", "No coordinate system"). Opening a reason lists its files, 50
+  at a time, with the step that failed and the error as logged.
+- **Helper files** (a shapefile's .dbf, a GeoPackage's journal) are not
+  counted as files. One line at the bottom gives their number.
+- **A file geodatabase** (a `.gdb` folder) counts as one file under
+  Geospatial vectors. It is Readable when at least one of its layers is
+  in the catalog. The files inside it are never counted on their own.
+
+The numbers are made by the data platform after each run and read from
+`GET /api/catalog/file-stats`, so the panel opens at once. They are as of
+the last run, and the panel says when that was and how the run ended. A file
+uploaded since then appears after the next run. Before the first stats, the
+panel says so.
+
+Not built: opening the files of a row in the asset list.

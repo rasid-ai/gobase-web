@@ -1,0 +1,92 @@
+# Offline / air-gapped deploy overlay.
+#
+# Same images, Dockerfiles and entrypoint as infra/docker-compose.prod.yml —
+# the ONLY difference is the image source: these are built locally and carried
+# in as a tarball, instead of pulled from GHCR (an air-gapped box has no
+# registry access). Lives at the repo root, not infra/, because it builds and
+# therefore needs ./backend and ./frontend as build contexts.
+#
+# Workflow:
+#   ONLINE box (has internet):
+#     docker compose -f docker-compose.offline.yml build
+#     docker save geo-portal-backend:offline geo-portal-frontend:offline | gzip > geo-portal-offline.tar.gz
+#     docker save maptiler/tileserver-gl:v5.7.0 | gzip > tileserver-gl.tar.gz
+#   carry both tarballs + docker-compose.offline.yml + nginx.offline.conf + .env
+#   + tiles/mena.mbtiles, then
+#   OFFLINE box:
+#     docker load -i geo-portal-offline.tar.gz
+#     docker compose -f docker-compose.offline.yml up -d --no-build --pull never
+#
+# .env lives beside this file (copy from infra/.env.example). Postgres runs
+# natively on the host and is reached over host.docker.internal; set
+# PORTAL_DB_HOST / KB_DB_HOST / LAKE_S3_ENDPOINT accordingly. The Map reads
+# GeoParquet from the lake object store (RustFS) via DuckDB, so LAKE_S3_* must
+# point at the RustFS endpoint for the Map page to work.
+#
+# Offline values the newer features need (each feature answers 503 and the
+# rest keeps working while its URL is blank):
+#   LAKE_S3_URL_STYLE=path   rasterio and lancedb default to vhost, which
+#                            RustFS at host:port does not serve
+#   GODOC_URL                GoDoc serve-rag on this box (semantic search,
+#                            deep search), e.g. http://host.docker.internal:8003
+#   AGENT_URL, AGENT_SERVICE_TOKEN
+#                            the Ask agent on this box, in its offline mode
+#   ESRI_*                   leave blank: Esri needs the internet
+#   PLACEHOLDER_URL          the offline place search (Pelias Placeholder on the
+#                            same Docker network), e.g. http://geocoder:3000
+#   DJANGO_ALLOWED_HOSTS     add `backend` when the Ask agent calls the backend
+#                            by its Docker name (http://backend:8000), or every
+#                            agent call is a 400
+name: geo-portal
+
+services:
+  backend:
+    build:
+      context: ./backend          # backend/Dockerfile: ASGI (gunicorn+uvicorn),
+    image: geo-portal-backend:offline   # collectstatic + migrate via entrypoint.sh
+    restart: unless-stopped
+    env_file: .env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # reach host Postgres / RustFS
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8000/api/health/"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  frontend:
+    build:
+      context: ./frontend
+      target: production          # frontend/Dockerfile final stage: nginx + the
+      args:
+        # Basemap tiles come from the tileserver service below (proxied by
+        # nginx.offline.conf), not tile.openstreetmap.org.
+        VITE_BASEMAP_TILES: /tiles/styles/basic-preview/{z}/{x}/{y}.png
+    image: geo-portal-frontend:offline   # load-bearing .mjs mime fix for MapLibre
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+      tileserver:
+        condition: service_started   # nginx exits if it cannot resolve tileserver
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-8080}:80"
+    volumes:
+      # Offline has no host nginx, so the container nginx must forward /api,
+      # /admin and /django-static to the backend. This config adds those proxy
+      # blocks; mounting it fixes an already-built image without a rebuild.
+      - ./nginx.offline.conf:/etc/nginx/conf.d/default.conf:ro
+
+  # Basemap tile server. Renders PNG tiles from tiles/mena.mbtiles (built with
+  # Planetiler, see gobase-handoff/OFFLINE_BASEMAP_GUIDE.md). The tile file is
+  # mounted, not baked in: swap the file and restart this service to update
+  # the map. Not published on a host port — reached only through the frontend.
+  tileserver:
+    image: maptiler/tileserver-gl:v5.7.0
+    restart: unless-stopped
+    command: ["--file", "/data/mena.mbtiles"]
+    volumes:
+      - ./tiles:/data:ro

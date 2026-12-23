@@ -29,6 +29,7 @@ import type {
   RunDetail,
   RunList,
   RunLogs,
+  RunProgress,
   RunsListParams,
   RunsLogsParams
 } from '../model';
@@ -461,6 +462,136 @@ export function useRunsLogs<TData = Awaited<ReturnType<typeof runsLogs>>, TError
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getRunsLogsQueryOptions(runId,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type runsProgressResponse200 = {
+  data: RunProgress
+  status: 200
+}
+
+export type runsProgressResponse404 = {
+  data: void
+  status: 404
+}
+
+export type runsProgressResponse502 = {
+  data: void
+  status: 502
+}
+
+export type runsProgressResponse503 = {
+  data: void
+  status: 503
+}
+
+export type runsProgressResponseSuccess = (runsProgressResponse200) & {
+  headers: Headers;
+};
+export type runsProgressResponseError = (runsProgressResponse404 | runsProgressResponse502 | runsProgressResponse503) & {
+  headers: Headers;
+};
+
+export type runsProgressResponse = (runsProgressResponseSuccess | runsProgressResponseError)
+
+export const getRunsProgressUrl = (runId: string,) => {
+
+
+
+
+  return `/api/runs/${runId}/progress`
+}
+
+/**
+ * How far a run is: each step's status, and files done and left.
+ * @summary Run progress
+ */
+export const runsProgress = async (runId: string, options?: Parameters<typeof httpClient>[1]): Promise<runsProgressResponse> => {
+
+  return httpClient<runsProgressResponse>(getRunsProgressUrl(runId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getRunsProgressQueryKey = (runId: string,) => {
+    return [
+    `/api/runs/${runId}/progress`
+    ] as const;
+    }
+
+
+export const getRunsProgressQueryOptions = <TData = Awaited<ReturnType<typeof runsProgress>>, TError = void>(runId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof runsProgress>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getRunsProgressQueryKey(runId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof runsProgress>>> = ({ signal }) => runsProgress(runId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: runId !== null && runId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof runsProgress>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type RunsProgressQueryResult = NonNullable<Awaited<ReturnType<typeof runsProgress>>>
+export type RunsProgressQueryError = void
+
+
+export function useRunsProgress<TData = Awaited<ReturnType<typeof runsProgress>>, TError = void>(
+ runId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof runsProgress>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof runsProgress>>,
+          TError,
+          Awaited<ReturnType<typeof runsProgress>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useRunsProgress<TData = Awaited<ReturnType<typeof runsProgress>>, TError = void>(
+ runId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof runsProgress>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof runsProgress>>,
+          TError,
+          Awaited<ReturnType<typeof runsProgress>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useRunsProgress<TData = Awaited<ReturnType<typeof runsProgress>>, TError = void>(
+ runId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof runsProgress>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Run progress
+ */
+
+export function useRunsProgress<TData = Awaited<ReturnType<typeof runsProgress>>, TError = void>(
+ runId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof runsProgress>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getRunsProgressQueryOptions(runId,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

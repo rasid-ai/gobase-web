@@ -36,7 +36,7 @@ export function OpenPdf({
 
   async function open() {
     setState('opening')
-    const opened = await openDocumentPdf(assetId, page)
+    const opened = await openDocumentPdf(assetId, page, kind)
     setState(opened ? 'idle' : 'failed')
   }
 

@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { CircleAlert, History, Square, Trash2, X } from 'lucide-react'
+import { CircleAlert, ExternalLink, History, PanelRight, Square, Trash2, X } from 'lucide-react'
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 
 import {
@@ -17,6 +17,7 @@ import { cn } from '@/lib/utils'
 import { AnswerText } from './AnswerText'
 import { Citations, OutputBox } from './ReferenceChips'
 import { groupReferences } from './references'
+import { MIN_WIDTH, usePanelWidth } from './usePanelWidth'
 import type { Ask, AskTurn } from './useAsk'
 import { ago, day, useNow } from './when'
 
@@ -40,7 +41,13 @@ const EXAMPLES = [
 
 /**
  * The Ask panel: a docked column on the right of the Atlas page
- * (context/ui-rules.md, specs/ask.md).
+ * (context/ui-rules.md, specs/ask.md), or the whole of the Ask window
+ * (`/ask`, docs/adr/035).
+ *
+ * Docked, it is 34rem wide by default; its left edge is a handle that makes
+ * it wider or narrower, and the width is kept for the next visit. The
+ * pop-out button moves the conversation to its own window, for a second
+ * screen; the panel closes while that window is open.
  *
  * Two views. The conversation — questions, answers, their citations and what
  * they put on the map — over a composer that says what the question will be
@@ -57,14 +64,22 @@ export function AskPanel({
   onClose,
   onSelectAsset,
   onFrame,
+  onPopOut,
+  mode = 'docked',
 }: {
   ask: Ask
-  scope: AskScope
+  /** null: the Ask window has no map open to ask about. */
+  scope: AskScope | null
   assetSelected: boolean
   onClose: () => void
   onSelectAsset: (assetId: string) => void
   onFrame: (bbox: [number, number, number, number]) => void
+  /** Offered on the docked panel only, and not while an answer streams. */
+  onPopOut?: () => void
+  mode?: 'docked' | 'window'
 }) {
+  const docked = mode === 'docked'
+  const size = usePanelWidth()
   const [view, setView] = useState<'chat' | 'sessions'>('chat')
   const sessions = useChatSessionList()
   const unavailable = sessions.data?.status === 503
@@ -77,8 +92,27 @@ export function AskPanel({
   return (
     <aside
       aria-label="Ask"
-      className="flex w-96 shrink-0 flex-col border-l border-border bg-background"
+      style={docked ? { width: size.width } : undefined}
+      className={cn(
+        'relative flex shrink-0 flex-col bg-background',
+        docked ? 'border-l border-border' : 'h-full w-full',
+      )}
     >
+      {docked ? (
+        <div
+          role="separator"
+          aria-label="Resize Ask"
+          aria-orientation="vertical"
+          aria-valuemin={MIN_WIDTH}
+          aria-valuemax={size.max}
+          aria-valuenow={size.width}
+          tabIndex={0}
+          title="Drag to resize"
+          onPointerDown={size.onPointerDown}
+          onKeyDown={size.onKeyDown}
+          className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize touch-none transition-colors hover:bg-primary/30 focus-visible:bg-primary/30 focus-visible:outline-none"
+        />
+      ) : null}
       <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border px-4">
         {view === 'chat' && loading ? (
           // The row's flex-1 is the wrapper's, so Close stays at the right edge.
@@ -127,9 +161,27 @@ export function AskPanel({
             <History />
           </IconButton>
         ) : null}
-        <IconButton label="Close Ask" onClick={onClose}>
-          <X />
-        </IconButton>
+        {docked && onPopOut && !streaming ? (
+          <IconButton label="Move Ask to its own window" onClick={onPopOut}>
+            <ExternalLink />
+          </IconButton>
+        ) : null}
+        {docked ? (
+          <IconButton label="Close Ask" onClick={onClose}>
+            <X />
+          </IconButton>
+        ) : (
+          // In the Ask window: one plain way back to the panel beside the map.
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={onClose}
+            title="Put Ask back beside the map and close this window"
+          >
+            <PanelRight aria-hidden="true" />
+            Back to map
+          </Button>
+        )}
       </header>
 
       {view === 'sessions' ? (
@@ -164,8 +216,9 @@ export function AskPanel({
                 <p className="text-sm text-muted-foreground">Ask is unavailable.</p>
               ) : (
                 <p className={MICRO}>
-                  Asking about · {SCOPE_LABEL[scope]}
-                  {assetSelected ? ' · 1 asset selected' : ''}
+                  {scope === null
+                    ? 'The map is closed · open it to ask about a place'
+                    : `Asking about · ${SCOPE_LABEL[scope]}${assetSelected ? ' · 1 asset selected' : ''}`}
                 </p>
               )}
               <Composer

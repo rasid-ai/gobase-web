@@ -29,6 +29,7 @@ import type {
   CatalogSimilarAssetsParams,
   DatasetList,
   DocumentPassage,
+  FileStats,
   Passages,
   SimilarAssets
 } from '../model';
@@ -932,6 +933,130 @@ export function useCatalogDatasetList<TData = Awaited<ReturnType<typeof catalogD
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getCatalogDatasetListQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type catalogFileStatsResponse200 = {
+  data: FileStats
+  status: 200
+}
+
+export type catalogFileStatsResponse404 = {
+  data: void
+  status: 404
+}
+
+export type catalogFileStatsResponseSuccess = (catalogFileStatsResponse200) & {
+  headers: Headers;
+};
+export type catalogFileStatsResponseError = (catalogFileStatsResponse404) & {
+  headers: Headers;
+};
+
+export type catalogFileStatsResponse = (catalogFileStatsResponseSuccess | catalogFileStatsResponseError)
+
+export const getCatalogFileStatsUrl = () => {
+
+
+
+
+  return `/api/catalog/file-stats`
+}
+
+/**
+ * What the agent can read of the uploaded files (docs/adr/039).
+ *
+ * The data platform counts every file in bronze after each run and saves
+ * the answer in the `file_stats` table; this reads its newest row, so the
+ * panel opens at once. Nothing here lists the lake.
+ * @summary What the agent can read, by category, type and dataset
+ */
+export const catalogFileStats = async ( options?: Parameters<typeof httpClient>[1]): Promise<catalogFileStatsResponse> => {
+
+  return httpClient<catalogFileStatsResponse>(getCatalogFileStatsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getCatalogFileStatsQueryKey = () => {
+    return [
+    `/api/catalog/file-stats`
+    ] as const;
+    }
+
+
+export const getCatalogFileStatsQueryOptions = <TData = Awaited<ReturnType<typeof catalogFileStats>>, TError = void>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof catalogFileStats>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getCatalogFileStatsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof catalogFileStats>>> = ({ signal }) => catalogFileStats({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof catalogFileStats>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type CatalogFileStatsQueryResult = NonNullable<Awaited<ReturnType<typeof catalogFileStats>>>
+export type CatalogFileStatsQueryError = void
+
+
+export function useCatalogFileStats<TData = Awaited<ReturnType<typeof catalogFileStats>>, TError = void>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof catalogFileStats>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof catalogFileStats>>,
+          TError,
+          Awaited<ReturnType<typeof catalogFileStats>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useCatalogFileStats<TData = Awaited<ReturnType<typeof catalogFileStats>>, TError = void>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof catalogFileStats>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof catalogFileStats>>,
+          TError,
+          Awaited<ReturnType<typeof catalogFileStats>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useCatalogFileStats<TData = Awaited<ReturnType<typeof catalogFileStats>>, TError = void>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof catalogFileStats>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary What the agent can read, by category, type and dataset
+ */
+
+export function useCatalogFileStats<TData = Awaited<ReturnType<typeof catalogFileStats>>, TError = void>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof catalogFileStats>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getCatalogFileStatsQueryOptions(options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

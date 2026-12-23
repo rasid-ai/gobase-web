@@ -471,6 +471,120 @@ class DatasetListSerializer(serializers.Serializer):
     results = DatasetSerializer(many=True, read_only=True)
 
 
+# The fixed order every view shows, never sorted by size (docs/adr/039).
+FILE_CATEGORIES = (
+    "vectors",
+    "rasters",
+    "images",
+    "documents",
+    "audio",
+    "video",
+    "tabular",
+    "cad",
+    "other",
+)
+FILE_STATES = ("readable", "not_supported", "failed", "waiting")
+
+
+class FileStateCountsSerializer(serializers.Serializer):
+    """One number per state: how many files (or bytes) are in it."""
+
+    readable = serializers.IntegerField(read_only=True, help_text="The agent can read the content.")
+    not_supported = serializers.IntegerField(
+        read_only=True, help_text="Kept, but GoBase cannot read this type yet."
+    )
+    failed = serializers.IntegerField(read_only=True, help_text="A step hit an error.")
+    waiting = serializers.IntegerField(
+        read_only=True, help_text="Supported, but no run has finished it yet."
+    )
+
+
+class FileStatsTotalsSerializer(serializers.Serializer):
+    files = FileStateCountsSerializer(read_only=True)
+    bytes = FileStateCountsSerializer(read_only=True)
+
+
+class FileStatsRowSerializer(serializers.Serializer):
+    """One category, file type or dataset, split by state."""
+
+    name = serializers.CharField(
+        read_only=True,
+        help_text='A category ("vectors"), an extension without the dot ("pdf"), or a dataset.',
+    )
+    category = serializers.ChoiceField(
+        choices=FILE_CATEGORIES,
+        read_only=True,
+        allow_null=True,
+        help_text="For a file type: the category it is counted in. Null otherwise.",
+    )
+    files = FileStateCountsSerializer(read_only=True)
+    bytes = FileStateCountsSerializer(read_only=True)
+
+
+class FileStatsFailureSerializer(serializers.Serializer):
+    """One file that failed, and why."""
+
+    path = serializers.CharField(read_only=True, help_text="Its path in bronze.")
+    category = serializers.ChoiceField(choices=FILE_CATEGORIES, read_only=True)
+    extension = serializers.CharField(read_only=True)
+    dataset = serializers.CharField(read_only=True)
+    step = serializers.ChoiceField(
+        choices=("convert", "catalog"),
+        read_only=True,
+        help_text="convert: making the readable copy. catalog: reading that copy into the catalog.",
+    )
+    label = serializers.CharField(
+        read_only=True, help_text='The error in plain words, e.g. "The GPU ran out of memory".'
+    )
+    reason = serializers.CharField(read_only=True, help_text="The error, as the step logged it.")
+
+
+class FileStatsLabelSerializer(serializers.Serializer):
+    label = serializers.CharField(read_only=True)
+    files = serializers.IntegerField(read_only=True)
+
+
+class FileStatsHelperSerializer(serializers.Serializer):
+    files = serializers.IntegerField(read_only=True)
+    bytes = serializers.IntegerField(read_only=True)
+
+
+class FileStatsSerializer(serializers.Serializer):
+    """What the agent can read of the uploaded files, saved after the last run
+    (docs/adr/039). Rows come largest first."""
+
+    made_at = serializers.DateTimeField(read_only=True, help_text="When the stats were made.")
+    run_id = serializers.CharField(
+        read_only=True, allow_null=True, help_text="The Dagster run they were made after."
+    )
+    run_status = serializers.ChoiceField(
+        choices=("success", "failure", "canceled"),
+        read_only=True,
+        allow_null=True,
+        help_text="How that run ended. Null when the stats were made by hand.",
+    )
+    totals = FileStatsTotalsSerializer(read_only=True)
+    categories = FileStatsRowSerializer(many=True, read_only=True)
+    file_types = FileStatsRowSerializer(many=True, read_only=True)
+    datasets = FileStatsRowSerializer(many=True, read_only=True)
+    notes = serializers.DictField(
+        child=serializers.CharField(),
+        read_only=True,
+        help_text="Per extension: why files of that type are not read.",
+    )
+    helper_files = FileStatsHelperSerializer(
+        read_only=True,
+        help_text="Parts of other files (.dbf, .tfw, files inside a .gdb). Not counted as files.",
+    )
+    failures = FileStatsFailureSerializer(
+        many=True, read_only=True, help_text="The failed files, up to 5,000."
+    )
+    failure_labels = FileStatsLabelSerializer(
+        many=True, read_only=True, help_text="How many listed failures carry each label."
+    )
+    failures_total = serializers.IntegerField(read_only=True)
+
+
 class SimilarAssetsQuerySerializer(serializers.Serializer):
     """A question or a sentence, and how many matches to return."""
 
