@@ -76,10 +76,12 @@ vi.mock('react-map-gl/maplibre', async () => {
     onClick,
     onLoad,
     onMoveEnd,
+    interactiveLayerIds,
     ref,
   }: {
     children?: React.ReactNode
-    onClick?: (event: { lngLat: { lng: number; lat: number } }) => void
+    onClick?: (event: { lngLat: { lng: number; lat: number }; features?: unknown[] }) => void
+    interactiveLayerIds?: string[]
     onLoad?: () => void
     onMoveEnd?: () => void
     ref?: { current: unknown }
@@ -97,6 +99,25 @@ vi.mock('react-map-gl/maplibre', async () => {
         {/* Stands in for clicking the map in point mode. */}
         <button type="button" onClick={() => onClick?.({ lngLat: { lng: 13.73, lat: 51.05 } })}>
           map surface
+        </button>
+        {/*
+        Stands in for clicking the third feature (the polygon) of the first
+        drawn layer. The real map hands back its own copy of the attributes,
+        with nulls dropped and nested values as text; the stub does the same.
+        */}
+        <button
+          type="button"
+          onClick={() => {
+            const fill = interactiveLayerIds?.find((id) => id.endsWith('-fill'))
+            onClick?.({
+              lngLat: { lng: 13.75, lat: 51.03 },
+              features: fill
+                ? [{ id: 2, layer: { id: fill }, properties: { name: 'map copy' } }]
+                : [],
+            })
+          }}
+        >
+          drawn feature
         </button>
         {/* Stands in for a pan or zoom coming to rest. */}
         <button type="button" onClick={() => onMoveEnd?.()}>
@@ -127,7 +148,7 @@ vi.mock('react-map-gl/maplibre', async () => {
         data-filter={JSON.stringify(filter ?? null)}
       />
     ),
-    Marker: () => <div data-marker />,
+    Marker: ({ children }: { children?: React.ReactNode }) => <div data-marker>{children}</div>,
   }
 })
 
@@ -464,6 +485,92 @@ describe('drawing a vector asset', () => {
     await moveTo(user, [13.51, 50.91, 14.01, 51.21])
 
     expect(calls.filter((call) => call === DATA_URL).length).toBe(before)
+  })
+})
+
+describe('clicking a drawn feature', () => {
+  /** The polygon, third in the file, with attributes worth telling apart. */
+  function withAttributes() {
+    const body = data()
+    body.features[2].properties = {
+      name: 'Zahle clinic',
+      beds: 40,
+      closed_on: null,
+    } as unknown as { name: string }
+    return body
+  }
+
+  async function drawRoads(user: ReturnType<typeof userEvent.setup>) {
+    mockFetch({
+      ...session(),
+      ...pane(POINT),
+      [DATA_URL]: { status: 200, body: withAttributes() },
+    })
+    renderApp('/map')
+    await clickMap(user)
+    await user.click(screen.getByRole('button', { name: /^Draw roads$/ }))
+    await waitFor(() => {
+      expect(document.querySelector(`[data-layer="asset-${ASSET_ID}-fill"]`)).toBeTruthy()
+    })
+  }
+
+  it("shows the feature's attributes as the file holds them", async () => {
+    const user = userEvent.setup()
+    await drawRoads(user)
+
+    await user.click(screen.getByRole('button', { name: 'drawn feature' }))
+
+    const card = within(await screen.findByRole('dialog', { name: 'Feature of roads' }))
+    expect(card.getByText('Zahle clinic')).toBeInTheDocument()
+    expect(card.getByText('beds')).toBeInTheDocument()
+    expect(card.getByText('40')).toBeInTheDocument()
+    // An empty value is still listed: the file has the column.
+    expect(card.getByText('closed_on')).toBeInTheDocument()
+    // The file's values, not the copy the map keeps.
+    expect(card.queryByText('map copy')).not.toBeInTheDocument()
+  })
+
+  it('closes from its button', async () => {
+    const user = userEvent.setup()
+    await drawRoads(user)
+    await user.click(screen.getByRole('button', { name: 'drawn feature' }))
+    await screen.findByRole('dialog', { name: 'Feature of roads' })
+
+    await user.click(screen.getByRole('button', { name: 'Close feature' }))
+
+    expect(screen.queryByRole('dialog', { name: 'Feature of roads' })).not.toBeInTheDocument()
+  })
+
+  it('closes when the next click lands on no feature', async () => {
+    const user = userEvent.setup()
+    await drawRoads(user)
+    await user.click(screen.getByRole('button', { name: 'drawn feature' }))
+    await screen.findByRole('dialog', { name: 'Feature of roads' })
+
+    await user.click(screen.getByRole('button', { name: 'map surface' }))
+
+    expect(screen.queryByRole('dialog', { name: 'Feature of roads' })).not.toBeInTheDocument()
+  })
+
+  it('goes away when its layer is hidden', async () => {
+    const user = userEvent.setup()
+    await drawRoads(user)
+    await user.click(screen.getByRole('button', { name: 'drawn feature' }))
+    await screen.findByRole('dialog', { name: 'Feature of roads' })
+
+    await user.click(screen.getByRole('checkbox', { name: 'Show roads' }))
+
+    expect(screen.queryByRole('dialog', { name: 'Feature of roads' })).not.toBeInTheDocument()
+  })
+
+  it('works in navigate mode, where a click does nothing else', async () => {
+    const user = userEvent.setup()
+    await drawRoads(user)
+    await user.click(screen.getByRole('radio', { name: /navigate/i }))
+
+    await user.click(screen.getByRole('button', { name: 'drawn feature' }))
+
+    expect(await screen.findByRole('dialog', { name: 'Feature of roads' })).toBeInTheDocument()
   })
 })
 

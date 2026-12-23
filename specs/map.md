@@ -21,7 +21,8 @@ between visits.
 Four mutually exclusive modes: **navigate**, **point**, **draw area** and
 **semantic**.
 
-Navigate leaves clicks to the map. Point inspects what a click lands on.
+Navigate leaves clicks to the map, except a click on a drawn feature (see
+"A clicked feature"). Point inspects what a click lands on.
 Draw area traces a polygon. Semantic takes a question instead of a click
 (below). Switching mode changes what the next click does and nothing else —
 it does not clear a point or an area already chosen, and a semantic
@@ -241,6 +242,30 @@ The control itself is offered for every asset, whatever its type. Which
 types have features to draw is the knowledge base's to say, not the
 interface's, so an asset with none says so when asked rather than being
 quietly refused a button.
+
+## A clicked feature — built
+
+Clicking a feature of a drawn layer shows that feature's attributes
+(docs/adr/042): the file's own columns and values, in the file's order,
+in a small card anchored to the clicked spot. The card names the layer
+and carries its colour. A column with no value is still listed.
+
+It works in navigate, point and semantic mode. In point mode the click
+also does what it did before: it sets the point and lists the datasets
+there. In draw-area mode a click belongs to the draw tool and shows
+nothing.
+
+The card closes from its own button, when the next click lands on no
+feature, and when its layer is hidden or removed. A click on another
+feature replaces it. The pointer becomes a hand over a feature that can
+be clicked.
+
+The zoomed-out bubbles cannot be clicked: a bubble stands for many
+shapes, not one. Nothing is fetched for a click; the attributes are
+already in what the layer read.
+
+Not built: selecting several features, highlighting the clicked one, and
+a link from the card to anything else.
 
 ## A count and a filter — built in the API, not on the page
 
