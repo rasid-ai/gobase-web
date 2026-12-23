@@ -29,8 +29,10 @@ import type {
   RunDetail,
   RunList,
   RunLogs,
+  RunProgress,
   RunsListParams,
-  RunsLogsParams
+  RunsLogsParams,
+  StoppedRun
 } from '../model';
 
 import { httpClient } from '../../http-client';
@@ -472,7 +474,250 @@ export function useRunsLogs<TData = Awaited<ReturnType<typeof runsLogs>>, TError
 
 
 
-export type runsTriggerResponse202 = {
+export type runsProgressResponse200 = {
+  data: RunProgress
+  status: 200
+}
+
+export type runsProgressResponse404 = {
+  data: void
+  status: 404
+}
+
+export type runsProgressResponse502 = {
+  data: void
+  status: 502
+}
+
+export type runsProgressResponse503 = {
+  data: void
+  status: 503
+}
+
+export type runsProgressResponseSuccess = (runsProgressResponse200) & {
+  headers: Headers;
+};
+export type runsProgressResponseError = (runsProgressResponse404 | runsProgressResponse502 | runsProgressResponse503) & {
+  headers: Headers;
+};
+
+export type runsProgressResponse = (runsProgressResponseSuccess | runsProgressResponseError)
+
+export const getRunsProgressUrl = (runId: string,) => {
+
+
+
+
+  return `/api/runs/${runId}/progress`
+}
+
+/**
+ * How far a run is: each step's status, and files done and left.
+ * @summary Run progress
+ */
+export const runsProgress = async (runId: string, options?: Parameters<typeof httpClient>[1]): Promise<runsProgressResponse> => {
+
+  return httpClient<runsProgressResponse>(getRunsProgressUrl(runId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getRunsProgressQueryKey = (runId: string,) => {
+    return [
+    `/api/runs/${runId}/progress`
+    ] as const;
+    }
+
+
+export const getRunsProgressQueryOptions = <TData = Awaited<ReturnType<typeof runsProgress>>, TError = void>(runId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof runsProgress>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getRunsProgressQueryKey(runId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof runsProgress>>> = ({ signal }) => runsProgress(runId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: runId !== null && runId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof runsProgress>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type RunsProgressQueryResult = NonNullable<Awaited<ReturnType<typeof runsProgress>>>
+export type RunsProgressQueryError = void
+
+
+export function useRunsProgress<TData = Awaited<ReturnType<typeof runsProgress>>, TError = void>(
+ runId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof runsProgress>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof runsProgress>>,
+          TError,
+          Awaited<ReturnType<typeof runsProgress>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useRunsProgress<TData = Awaited<ReturnType<typeof runsProgress>>, TError = void>(
+ runId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof runsProgress>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof runsProgress>>,
+          TError,
+          Awaited<ReturnType<typeof runsProgress>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useRunsProgress<TData = Awaited<ReturnType<typeof runsProgress>>, TError = void>(
+ runId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof runsProgress>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Run progress
+ */
+
+export function useRunsProgress<TData = Awaited<ReturnType<typeof runsProgress>>, TError = void>(
+ runId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof runsProgress>>, TError, TData>>, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getRunsProgressQueryOptions(runId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type runsStopResponse202 = {
+  data: StoppedRun
+  status: 202
+}
+
+export type runsStopResponse403 = {
+  data: void
+  status: 403
+}
+
+export type runsStopResponse404 = {
+  data: void
+  status: 404
+}
+
+export type runsStopResponse409 = {
+  data: void
+  status: 409
+}
+
+export type runsStopResponse502 = {
+  data: void
+  status: 502
+}
+
+export type runsStopResponse503 = {
+  data: void
+  status: 503
+}
+
+export type runsStopResponseSuccess = (runsStopResponse202) & {
+  headers: Headers;
+};
+export type runsStopResponseError = (runsStopResponse403 | runsStopResponse404 | runsStopResponse409 | runsStopResponse502 | runsStopResponse503) & {
+  headers: Headers;
+};
+
+export type runsStopResponse = (runsStopResponseSuccess | runsStopResponseError)
+
+export const getRunsStopUrl = (runId: string,) => {
+
+
+
+
+  return `/api/runs/${runId}/stop`
+}
+
+/**
+ * Stop one unfinished run. Admin only (docs/adr/041).
+ * @summary Stop a pipeline run
+ */
+export const runsStop = async (runId: string, options?: Parameters<typeof httpClient>[1]): Promise<runsStopResponse> => {
+
+  return httpClient<runsStopResponse>(getRunsStopUrl(runId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getRunsStopMutationKey = () => ['runsStop'] as const;
+
+export const getRunsStopMutationOptions = <TError = void,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof runsStop>>, TError,RunsStopMutationVariables, TContext>, request?: SecondParameter<typeof httpClient>}
+): UseMutationOptions<Awaited<ReturnType<typeof runsStop>>, TError,RunsStopMutationVariables, TContext> => {
+
+const mutationKey = getRunsStopMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof runsStop>>, RunsStopMutationVariables> = (props) => {
+          const {runId} = props ?? {};
+
+          return  runsStop(runId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RunsStopMutationResult = NonNullable<Awaited<ReturnType<typeof runsStop>>>
+
+    export type RunsStopMutationError = void
+    export type RunsStopMutationVariables = {runId: string}
+
+    /**
+ * @summary Stop a pipeline run
+ */
+export const useRunsStop = <TError = void,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof runsStop>>, TError,RunsStopMutationVariables, TContext>, request?: SecondParameter<typeof httpClient>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof runsStop>>,
+        TError,
+        RunsStopMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRunsStopMutationOptions(options), queryClient);
+    }
+    export type runsTriggerResponse202 = {
   data: LaunchedRun
   status: 202
 }

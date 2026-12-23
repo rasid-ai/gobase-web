@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
-import type { Feature, Geometry } from 'geojson'
-import type { StyleSpecification } from 'maplibre-gl'
+import type { Feature, FeatureCollection, Geometry } from 'geojson'
+import type { ExpressionSpecification, StyleSpecification } from 'maplibre-gl'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Map, {
   Layer,
@@ -16,6 +16,7 @@ import type { AskContextRequest, ChatReference, Place } from '@/api/generated/mo
 import { useToast } from '@/components/ui/toast'
 import { type AskScope, AskPanel } from '@/features/ask/AskPanel'
 import { AskToggle } from '@/features/ask/AskToggle'
+import { type AskMessage, WINDOW_NAME, askWindowUrl, openChannel } from '@/features/ask/askChannel'
 import { layerLabel, layerScopeOf } from '@/features/ask/references'
 import { useAsk } from '@/features/ask/useAsk'
 import type { Bbox } from '@/features/places/bbox'
@@ -23,7 +24,10 @@ import { useAreaParam } from '@/features/places/useAreaParam'
 import { cn } from '@/lib/utils'
 
 import { AssetPane, type PanePlace } from './AssetPanel'
+import { BubbleToggle, useBubbles } from './BubbleToggle'
 import { DrawArea } from './DrawArea'
+import { featureForAsk } from './askFeature'
+import { FeatureCard } from './FeatureCard'
 import { LayersPanel } from './LayersPanel'
 import { PlaceSearch } from './PlaceSearch'
 import { SemanticPane } from './SemanticPane'
@@ -37,7 +41,8 @@ import {
   useLayers,
 } from './layers'
 import { layerId } from './layerId'
-import { useMapTokens } from './mapTokens'
+import { layerColors, useMapTokens } from './mapTokens'
+import { markerPoints } from './markers'
 import { PIN_IMAGE, PIN_PIXEL_RATIO, pinImage } from './pin'
 import { useAssetFeatures } from './useAssetFeatures'
 import { viewportOf, windowFor } from './view'
@@ -76,12 +81,22 @@ const MODE_LABEL: Record<Mode, string> = {
   semantic: 'Semantic',
 }
 
+/**
+ * Where the basemap's raster tiles come from.
+ *
+ * Online this is OpenStreetMap's public tile server. An air-gapped box cannot
+ * reach it, so the offline build sets `VITE_BASEMAP_TILES` to the tile server
+ * the portal ships with (behind `/tiles/`, see docker-compose.offline.yml).
+ */
+const BASEMAP_TILES =
+  import.meta.env.VITE_BASEMAP_TILES || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
+
 const OSM: StyleSpecification = {
   version: 8,
   sources: {
     osm: {
       type: 'raster',
-      tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+      tiles: [BASEMAP_TILES],
       tileSize: 256,
       attribution: '© OpenStreetMap contributors',
     },
@@ -111,6 +126,16 @@ const FIT = { padding: 48, maxZoom: 16, duration: 600 } as const
 
 type Point = { lon: number; lat: number }
 
+/** One clicked feature of a drawn layer: where, which layer, and its attributes. */
+/** What "Tell me more" on a clicked feature asks (docs/adr/043). */
+const TELL_ME_MORE = 'Tell me more about this feature.'
+
+type PickedFeature = Point & { layerId: string; properties: Record<string, unknown> }
+
+/** The parts of a drawn layer that can be clicked. Bubbles stand for many shapes, so they cannot. */
+const CLICKABLE_PARTS = ['fill', 'outline', 'line', 'point'] as const
+const CLICKABLE_PART = new RegExp(`^asset-(.+)-(?:${CLICKABLE_PARTS.join('|')})$`)
+
 /**
  * The layer store is scoped to the Atlas page, not the app.
  *
@@ -138,6 +163,17 @@ function MapWorkspace() {
   const [mode, setMode] = useState<Mode>('point')
   const [point, setPoint] = useState<Point | null>(null)
   const [clickedId, setClickedId] = useState<string | null>(null)
+  // The feature whose attributes are shown, and whether the pointer is over one.
+  const [picked, setPicked] = useState<PickedFeature | null>(null)
+  const [overFeature, setOverFeature] = useState(false)
+  // What each drawn layer holds right now, as the API returned it. The map
+  // hands a clicked feature back with nested values turned into text and
+  // nulls dropped; the card shows the file's own values, looked up here.
+  const drawnData = useRef(new globalThis.Map<string, FeatureCollection>())
+  const onLayerData = useCallback((layerId: string, data: FeatureCollection | null) => {
+    if (data) drawnData.current.set(layerId, data)
+    else drawnData.current.delete(layerId)
+  }, [])
   // The semantic question, kept here so switching modes and back finds the
   // matches where they were.
   const [question, setQuestion] = useState('')
@@ -149,7 +185,23 @@ function MapWorkspace() {
   const tokens = useMapTokens()
   const toast = useToast()
   const { layers, add, remove, setView, drawnArea, setDrawnArea } = useLayers()
+  const [bubbles, toggleBubbles] = useBubbles()
+  const colors = layerColors(
+    layers.map((layer) => layer.id),
+    tokens.layers,
+  )
   const map = useRef<MapRef | null>(null)
+  // Shown layers can be clicked; a hidden layer has nothing to click.
+  const clickableLayerIds = useMemo(
+    () =>
+      layers
+        .filter((layer) => layer.visible)
+        .flatMap((layer) => CLICKABLE_PARTS.map((part) => `asset-${layer.id}-${part}`)),
+    [layers],
+  )
+  const pickedLayer = picked
+    ? layers.find((layer) => layer.id === picked.layerId && layer.visible)
+    : undefined
 
   /**
    * Record what the map is looking at, so the drawn layers can be read for it.
@@ -254,8 +306,15 @@ function MapWorkspace() {
   )
 
   function onMapClick(event: MapLayerMouseEvent) {
-    // Only point mode inspects; navigate leaves clicks to the map, and in
-    // draw-area mode they belong to the draw tool.
+    // In draw-area mode every click belongs to the draw tool.
+    if (mode === 'area') return
+    // The feature card sits inside the map, so a click on it arrives here too.
+    if (insideFeatureCard(event.originalEvent?.target)) return
+    // A click on a drawn feature shows that feature's attributes, in every
+    // other mode; a click anywhere else closes them.
+    setPicked(pickFeature(event, drawnData.current))
+    // Only point mode goes on to inspect the place; navigate and semantic
+    // leave the rest of the click to the map.
     if (mode !== 'point') return
     select(null)
     // A point and an area are one selection: choosing a point drops the area,
@@ -428,6 +487,9 @@ function MapWorkspace() {
     if (drawnArea) context.area = serializeArea(drawnArea)
     else if (point) context.point = [point.lon, point.lat]
     if (selectedId) context.asset_id = selectedId
+    if (picked && pickedLayer) {
+      context.feature = featureForAsk(pickedLayer.assetId, picked.properties)
+    }
     return context
   }
 
@@ -455,7 +517,8 @@ function MapWorkspace() {
         return
       }
       const assetId = reference.asset_id
-      if (reference.kind !== 'layer' || !assetId) return
+      // A count of 0 has nothing to draw (gobase-agent ADR-014).
+      if (reference.kind !== 'layer' || !assetId || reference.total === 0) return
       void queryClient
         .fetchQuery(getMapAssetDetailQueryOptions(assetId))
         .then((answer) => {
@@ -494,6 +557,95 @@ function MapWorkspace() {
     onDone: onAskDone,
   })
 
+  /**
+   * The Ask window (docs/adr/035): the conversation in its own browser
+   * window, the map here. While it is open the panel stays closed; this tab
+   * sends it what "here" is and acts on what its answers put on the map.
+   */
+  const [poppedOut, setPoppedOut] = useState(false)
+  const askChannel = useRef<BroadcastChannel | null>(null)
+  const postAsk = (message: AskMessage) => askChannel.current?.postMessage(message)
+  const sendContext = () =>
+    postAsk({
+      type: 'context',
+      context: getAskContext(),
+      scope: askScope,
+      assetSelected: selectedId !== null,
+      featureClicked: Boolean(picked && pickedLayer),
+    })
+  const fromWindow = useRef<(message: AskMessage) => void>(() => {})
+  const onWindowMessage = (message: AskMessage) => {
+    if (message.type === 'window-open') {
+      setPoppedOut(true)
+      setAskOpen(false)
+      sendContext()
+    } else if (message.type === 'window-closed') {
+      // The conversation comes back to the docked panel, read from the agent.
+      setPoppedOut(false)
+      ask.newChat()
+      if (message.sessionId) void ask.openSession(message.sessionId)
+      setAskOpen(true)
+    } else if (message.type === 'reference') onAskReference(message.reference)
+    else if (message.type === 'done') onAskDone(message.references)
+    else if (message.type === 'select') select(message.assetId)
+    else if (message.type === 'frame') fit(message.bbox)
+  }
+  useEffect(() => {
+    fromWindow.current = onWindowMessage
+  })
+
+  useEffect(() => {
+    const channel = openChannel()
+    askChannel.current = channel
+    if (!channel) return
+    channel.onmessage = (event: MessageEvent<AskMessage>) => fromWindow.current(event.data)
+    // A window may be open from before this tab loaded.
+    channel.postMessage({ type: 'map-hello' } satisfies AskMessage)
+    const gone = () => channel.postMessage({ type: 'map-gone' } satisfies AskMessage)
+    window.addEventListener('pagehide', gone)
+    return () => {
+      window.removeEventListener('pagehide', gone)
+      gone()
+      channel.close()
+      askChannel.current = null
+    }
+  }, [])
+
+  // What "here" is changed: tell the window. The viewport is sent on move end.
+  useEffect(() => {
+    if (poppedOut) sendContext()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- sendContext reads these
+  }, [poppedOut, drawnArea, point, selectedId, picked, pickedLayer?.id])
+
+  /**
+   * "Tell me more" on a clicked feature (docs/adr/043): open Ask and ask
+   * about it. The feature's attributes travel in the question's context, as
+   * they do for any question asked while its card is open.
+   */
+  function askAboutFeature() {
+    if (poppedOut) {
+      sendContext()
+      postAsk({ type: 'ask', prompt: TELL_ME_MORE })
+      window.open('', WINDOW_NAME)?.focus()
+      return
+    }
+    setAskOpen(true)
+    ask.markRead()
+    ask.send(TELL_ME_MORE)
+  }
+
+  function popOut() {
+    const opened = window.open(
+      askWindowUrl(ask.conversation.turns.length > 0 ? ask.conversation.sessionId : null),
+      WINDOW_NAME,
+      'popup,width=640,height=900',
+    )
+    // A blocked pop-up leaves the panel where it is.
+    if (!opened) return
+    setAskOpen(false)
+    setPoppedOut(true)
+  }
+
   return (
     <div className="flex h-full w-full">
       <div className="relative h-full min-w-0 flex-1">
@@ -502,9 +654,21 @@ function MapWorkspace() {
           initialViewState={HOME_VIEW}
           mapStyle={OSM}
           onClick={onMapClick}
+          interactiveLayerIds={clickableLayerIds}
+          onMouseEnter={() => setOverFeature(true)}
+          onMouseLeave={() => setOverFeature(false)}
           onLoad={onLoad}
-          onMoveEnd={onMoveEnd}
-          cursor={mode === 'navigate' || mode === 'semantic' ? 'grab' : 'crosshair'}
+          onMoveEnd={() => {
+            onMoveEnd()
+            if (poppedOut) sendContext()
+          }}
+          cursor={
+            mode !== 'area' && overFeature
+              ? 'pointer'
+              : mode === 'navigate' || mode === 'semantic'
+                ? 'grab'
+                : 'crosshair'
+          }
           style={{ position: 'absolute', inset: 0 }}
         >
           {point ? (
@@ -512,8 +676,31 @@ function MapWorkspace() {
           ) : null}
 
           {layers.map((layer) => (
-            <DrawnLayer key={layer.id} layer={layer} color={tokens.result} />
+            <DrawnLayer
+              key={layer.id}
+              layer={layer}
+              color={colors.get(layer.id) ?? tokens.result}
+              bubbles={bubbles}
+              onData={onLayerData}
+            />
           ))}
+
+          {/*
+          The clicked feature's attributes, anchored to where it was clicked.
+          Only while its layer is still drawn and shown.
+        */}
+          {picked && pickedLayer ? (
+            <Marker longitude={picked.lon} latitude={picked.lat} anchor="bottom">
+              <FeatureCard
+                label={pickedLayer.label}
+                color={colors.get(pickedLayer.id) ?? tokens.result}
+                properties={picked.properties}
+                onClose={() => setPicked(null)}
+                onAsk={askAboutFeature}
+                asking={ask.streaming}
+              />
+            </Marker>
+          ) : null}
 
           {/*
           After the layers, so the outline sits on top of what it scopes. The
@@ -575,6 +762,7 @@ function MapWorkspace() {
           <PlaceSearch onGo={goTo} onGoPlace={goToPlace} />
         </div>
         <LayersPanel />
+        <BubbleToggle on={bubbles} onToggle={toggleBubbles} />
 
         {/*
         Nothing covering the point or overlapping the area renders nothing at
@@ -600,7 +788,13 @@ function MapWorkspace() {
           {askOpen ? null : (
             <AskToggle
               unread={ask.unread}
+              detached={poppedOut}
               onOpen={() => {
+                if (poppedOut) {
+                  // Focus the window that is open; '' does not reload it.
+                  window.open('', WINDOW_NAME)?.focus()
+                  return
+                }
                 setAskOpen(true)
                 ask.markRead()
               }}
@@ -634,9 +828,11 @@ function MapWorkspace() {
           ask={ask}
           scope={askScope}
           assetSelected={selectedId !== null}
+          featureClicked={Boolean(picked && pickedLayer)}
           onClose={() => setAskOpen(false)}
           onSelectAsset={select}
           onFrame={fit}
+          onPopOut={typeof BroadcastChannel === 'undefined' ? undefined : popOut}
         />
       ) : null}
     </div>
@@ -687,50 +883,222 @@ function ModeSwitch({ mode, onChange }: { mode: Mode; onChange: (mode: Mode) => 
  * MultiLineString features across the Dresden layers.
  */
 const AREA_TYPES = ['Polygon', 'MultiPolygon']
-const LINE_TYPES = ['LineString', 'MultiLineString', ...AREA_TYPES]
+const LINE_TYPES = ['LineString', 'MultiLineString']
 const POINT_TYPES = ['Point', 'MultiPoint']
 
-function DrawnLayer({ layer, color }: { layer: ActiveLayer; color: string }) {
+/**
+ * How a drawn layer looks, by zoom (docs/adr/037). Zoomed out, small shapes
+ * vanish under a pixel, so every polygon and line also gets a dot. Dots group
+ * into clusters sized by their count. They fade out between zoom 10 and 11.5 as the shapes become big enough to see.
+ * Lines and outlines grow with the zoom, up to 20 px. No outline around them.
+ */
+const MARKERS_GONE = 11.5
+const markerFade: ExpressionSpecification = [
+  'interpolate',
+  ['linear'],
+  ['zoom'],
+  10,
+  1,
+  MARKERS_GONE,
+  0,
+]
+// Circle size by how many shapes a cluster holds: 12 px for 2, 35 px from 1000.
+const clusterSize: ExpressionSpecification = [
+  'interpolate',
+  ['linear'],
+  ['get', 'point_count'],
+  2,
+  12,
+  10,
+  17,
+  50,
+  23,
+  200,
+  29,
+  1000,
+  35,
+]
+// Clusters are see-through, so the shapes under them still show.
+const clusterFade: ExpressionSpecification = [
+  'interpolate',
+  ['linear'],
+  ['zoom'],
+  10,
+  0.65,
+  MARKERS_GONE,
+  0,
+]
+const roadWidth: ExpressionSpecification = [
+  'interpolate',
+  ['exponential', 1.5],
+  ['zoom'],
+  6,
+  2,
+  12,
+  4,
+  16,
+  10,
+  19,
+  20,
+]
+const outlineWidth: ExpressionSpecification = [
+  'interpolate',
+  ['exponential', 1.5],
+  ['zoom'],
+  6,
+  1,
+  12,
+  2,
+  16,
+  4,
+  19,
+  8,
+]
+
+/** True when a click came from inside a feature card, so the map leaves it alone. */
+function insideFeatureCard(target: EventTarget | null | undefined): boolean {
+  return target instanceof Element && target.closest('[data-feature-card]') !== null
+}
+
+/**
+ * The drawn feature under a click, or null when the click hit none.
+ *
+ * The map names the layer part that was hit (`asset-<layer id>-fill`) and the
+ * feature's number in that layer's data. The attributes come from that data,
+ * not from the map's copy, which has lost nulls and nested values.
+ */
+function pickFeature(
+  event: MapLayerMouseEvent,
+  drawn: ReadonlyMap<string, FeatureCollection>,
+): PickedFeature | null {
+  const hit = event.features?.[0]
+  const layerId = hit ? CLICKABLE_PART.exec(hit.layer.id)?.[1] : undefined
+  if (!hit || !layerId) return null
+  const original = typeof hit.id === 'number' ? drawn.get(layerId)?.features[hit.id] : undefined
+  return {
+    layerId,
+    lon: event.lngLat.lng,
+    lat: event.lngLat.lat,
+    properties: (original?.properties ?? hit.properties ?? {}) as Record<string, unknown>,
+  }
+}
+
+function DrawnLayer({
+  layer,
+  color,
+  bubbles,
+  onData,
+}: {
+  layer: ActiveLayer
+  color: string
+  bubbles: boolean
+  /** Told what the layer holds, so a clicked feature's own values can be found. */
+  onData: (layerId: string, data: FeatureCollection | null) => void
+}) {
   // Only a shown layer reads. Hiding a layer is still a paint change and never
   // a fetch (docs/adr/008). Moving the map is a fetch, unless an area is drawn
   // — then the area is what is read, and moving changes nothing (docs/adr/014).
   const { features } = useAssetFeatures(layer.assetId, layer.visible, layer.scope)
   const data = useMemo(() => toFeatureCollection(features), [features])
+  const markers = useMemo(() => markerPoints(data), [data])
+  useEffect(() => {
+    onData(layer.id, data)
+    return () => onData(layer.id, null)
+  }, [onData, layer.id, data])
   const visibility = layer.visible ? 'visible' : 'none'
+  // The Bubble view button turns the zoomed-out bubbles off for every layer.
+  const bubbleVisibility = layer.visible && bubbles ? 'visible' : 'none'
 
   return (
-    <Source id={`asset-${layer.id}`} type="geojson" data={data}>
-      <Layer
-        id={`asset-${layer.id}-fill`}
-        type="fill"
-        filter={['in', ['geometry-type'], ['literal', AREA_TYPES]]}
-        layout={{ visibility }}
-        paint={{ 'fill-color': color, 'fill-opacity': 0.25 }}
-      />
-      <Layer
-        id={`asset-${layer.id}-line`}
-        type="line"
-        // Lines and polygon outlines share this layer, which is why areas are
-        // in the list too.
-        filter={['in', ['geometry-type'], ['literal', LINE_TYPES]]}
-        layout={{ visibility }}
-        paint={{ 'line-color': color, 'line-width': 1.5 }}
-      />
-      <Layer
-        id={`asset-${layer.id}-point`}
-        type="symbol"
-        filter={['in', ['geometry-type'], ['literal', POINT_TYPES]]}
-        // A pin per point (pin.ts), its tip on the point. Every pin is drawn,
-        // overlapping or not: a count on the chip must match what is shown.
-        layout={{
-          visibility,
-          'icon-image': PIN_IMAGE,
-          'icon-anchor': 'bottom',
-          'icon-allow-overlap': true,
-          'icon-ignore-placement': true,
-          'icon-size': ['interpolate', ['linear'], ['zoom'], 8, 0.55, 14, 1],
-        }}
-      />
-    </Source>
+    <>
+      {/* generateId numbers the features by their place in `data`, which is how
+          a clicked one is found again (pickFeature). */}
+      <Source id={`asset-${layer.id}`} type="geojson" data={data} generateId>
+        <Layer
+          id={`asset-${layer.id}-fill`}
+          type="fill"
+          filter={['in', ['geometry-type'], ['literal', AREA_TYPES]]}
+          layout={{ visibility }}
+          paint={{
+            'fill-color': color,
+            // Stronger when zoomed out, so a large area still reads.
+            'fill-opacity': ['interpolate', ['linear'], ['zoom'], 10, 0.6, 16, 0.35],
+          }}
+        />
+        <Layer
+          id={`asset-${layer.id}-outline`}
+          type="line"
+          filter={['in', ['geometry-type'], ['literal', AREA_TYPES]]}
+          layout={{ visibility }}
+          paint={{
+            'line-color': color,
+            'line-width': outlineWidth,
+          }}
+        />
+        <Layer
+          id={`asset-${layer.id}-line`}
+          type="line"
+          filter={['in', ['geometry-type'], ['literal', LINE_TYPES]]}
+          layout={{ visibility, 'line-cap': 'round', 'line-join': 'round' }}
+          paint={{ 'line-color': color, 'line-width': roadWidth }}
+        />
+        <Layer
+          id={`asset-${layer.id}-point`}
+          type="symbol"
+          filter={['in', ['geometry-type'], ['literal', POINT_TYPES]]}
+          // A pin per point (pin.ts), its tip on the point. Every pin is drawn,
+          // overlapping or not: a count on the chip must match what is shown.
+          layout={{
+            visibility,
+            'icon-image': PIN_IMAGE,
+            'icon-anchor': 'bottom',
+            'icon-allow-overlap': true,
+            'icon-ignore-placement': true,
+            'icon-size': ['interpolate', ['linear'], ['zoom'], 8, 0.55, 14, 1],
+          }}
+        />
+      </Source>
+      {/*
+      One dot per polygon and line, grouped into clusters when zoomed out
+      (docs/adr/037): the more shapes in a cluster, the bigger its circle, up
+      to 35 px. Clusters split as you zoom in and are gone by zoom 11.5.
+      */}
+      <Source
+        id={`dots-${layer.id}`}
+        type="geojson"
+        data={markers}
+        cluster
+        clusterRadius={50}
+        clusterMaxZoom={10}
+      >
+        <Layer
+          id={`asset-${layer.id}-clusters`}
+          type="circle"
+          maxzoom={MARKERS_GONE}
+          filter={['has', 'point_count']}
+          layout={{ visibility: bubbleVisibility }}
+          paint={{
+            'circle-color': color,
+            'circle-radius': clusterSize,
+            'circle-opacity': clusterFade,
+            'circle-stroke-color': color,
+            'circle-stroke-width': 2,
+            'circle-stroke-opacity': markerFade,
+          }}
+        />
+        <Layer
+          id={`asset-${layer.id}-markers`}
+          type="circle"
+          maxzoom={MARKERS_GONE}
+          filter={['!', ['has', 'point_count']]}
+          layout={{ visibility: bubbleVisibility }}
+          paint={{
+            'circle-color': color,
+            'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, 6, 14, 8],
+            'circle-opacity': markerFade,
+          }}
+        />
+      </Source>
+    </>
   )
 }

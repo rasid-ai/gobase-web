@@ -47,7 +47,7 @@ own implicit job, not ours; every read filters on `DAGSTER_JOB_NAME`.
 pipeline repo warns can be about 1TB. Never launch it to try something
 out.**
 
-## The four operations
+## The five operations
 
 All of them live in `backend/apps/runs/dagster.py` and nowhere else.
 
@@ -57,6 +57,7 @@ All of them live in `backend/apps/runs/dagster.py` and nowhere else.
 | `get_run` | `runOrError(runId: ID!)` |
 | `get_run_logs` | `logsForRun(runId: ID!, afterCursor: String, limit: Int)` |
 | `launch_run` | `launchRun(executionParams: ExecutionParams!)` |
+| `terminate_run` | `terminateRun(runId: String!, terminatePolicy: SAFE_TERMINATE)` |
 
 `RunsFilter` takes `statuses` and `pipelineName` (there is no `jobName`
 key on the filter, despite `Run.jobName` being the field that comes back).
@@ -64,6 +65,11 @@ key on the filter, despite `Run.jobName` being the field that comes back).
 `launchRun`'s selector is
 `{ jobName, repositoryName, repositoryLocationName }`. The portal sends no
 run config at all, so `runConfigData` is omitted.
+
+`terminateRun` stops one run (docs/adr/041). Its `runId` is `String!`, not
+`ID!` like the queries. The portal always sends `SAFE_TERMINATE`; the other
+policy, `MARK_AS_CANCELED_IMMEDIATELY`, only relabels the run. On success the
+run comes back `CANCELING`.
 
 ## Every response is a union
 
@@ -77,6 +83,7 @@ dispatched on it:
 | `runOrError` | `Run`, `RunNotFoundError`, `PythonError` |
 | `logsForRun` | `EventConnection`, `RunNotFoundError`, `PythonError` |
 | `launchRun` | `LaunchRunSuccess` plus eleven error branches, including `RunConflict`, `UnauthorizedError`, `PipelineNotFoundError`, `PythonError` |
+| `terminateRun` | `TerminateRunSuccess`, `TerminateRunFailure`, `RunNotFoundError`, `UnauthorizedError`, `PythonError` |
 
 ## Quirks that will bite
 

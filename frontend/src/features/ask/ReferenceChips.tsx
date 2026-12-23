@@ -1,6 +1,7 @@
 import { useMapAssetDetail } from '@/api/generated/map/map'
 import type { ChatReference } from '@/api/generated/model'
 import { Skeleton } from '@/components/ui/skeleton'
+import { formatPlace, isDownload, mediaKind } from '@/features/catalog/media'
 import { openDocumentPdf } from '@/features/catalog/openDocument'
 import { layerId } from '@/features/workspace/layerId'
 import { useLayers } from '@/features/workspace/layers'
@@ -59,11 +60,12 @@ function ChipSkeleton() {
  * which is what popup blockers allow, so this must be called from the click.
  */
 async function openCited(
-  target: { assetId: string; page: number | null; dataType: string | null },
+  target: { assetId: string; page: number | null; dataType: string | null; name?: string | null },
   onSelect: (assetId: string) => void,
 ): Promise<void> {
   if (target.dataType === 'document') {
-    if (await openDocumentPdf(target.assetId, target.page ?? undefined)) return
+    const kind = mediaKind(target.name)
+    if (await openDocumentPdf(target.assetId, target.page ?? undefined, kind)) return
   }
   onSelect(target.assetId)
 }
@@ -104,19 +106,32 @@ export function CitationChip({
   const { label, loading } = useAssetLabel(assetId, citation)
   if (loading) return <ChipSkeleton />
   if (!label) return null
+  // A document's name is its file's, so the name says whether the cited
+  // place is a page or a moment in a recording (catalog/media.ts).
+  const kind = mediaKind(label.name)
 
   return (
     <button
       type="button"
-      onClick={() => void openCited({ assetId, page, dataType: label.dataType }, onSelect)}
+      onClick={() =>
+        void openCited({ assetId, page, dataType: label.dataType, name: label.name }, onSelect)
+      }
       className={CHIP}
-      title={label.dataType === 'document' ? `Open the PDF of ${label.name}` : label.name}
+      title={
+        label.dataType !== 'document'
+          ? label.name
+          : kind === 'pdf'
+            ? `Open the PDF of ${label.name}`
+            : isDownload(kind)
+              ? `Download ${label.name}`
+              : `Open ${label.name}`
+      }
     >
       {number !== null ? <span className={cn(MICRO, 'shrink-0')}>{number}</span> : null}
       <span className="truncate">{label.name}</span>
       <span className={cn(MICRO, 'shrink-0')}>
         {label.dataType}
-        {page !== null ? ` p. ${page}` : ''}
+        {page !== null ? ` ${formatPlace(kind, page)}` : ''}
       </span>
     </button>
   )

@@ -16,7 +16,8 @@ import {
   NONE,
 } from './formatRun'
 import { RunLogs } from './RunLogs'
-import { runStatusLook, stepStatusLook } from './runStatus'
+import { LIVE_MS, RunPercent, RunProgress } from './RunProgress'
+import { isRunActive, runStatusLook, stepStatusLook } from './runStatus'
 
 /**
  * One column template for runs and their steps, so a step's status badge sits
@@ -62,7 +63,11 @@ export function RunRow({
           {formatStarted(run.started_at ?? run.created_at)}
         </span>
         <span className="text-sm text-muted-foreground">
-          {formatDuration(run.duration_seconds)}
+          {isRunActive(run.status) ? (
+            <RunPercent runId={run.id} />
+          ) : (
+            formatDuration(run.duration_seconds)
+          )}
         </span>
         <ChevronRight
           aria-hidden="true"
@@ -87,7 +92,15 @@ export function RunRow({
  * the reason to open it at all, so nothing else is loaded up front.
  */
 function RunSteps({ runId }: { runId: string }) {
-  const detail = useRunsDetail(runId)
+  // An unfinished run is asked again every few seconds, so its steps move.
+  const detail = useRunsDetail(runId, {
+    query: {
+      refetchInterval: (query) => {
+        const answer = query.state.data
+        return answer?.status === 200 && isRunActive(answer.data.status) ? LIVE_MS : false
+      },
+    },
+  })
 
   if (detail.isPending) {
     return (
@@ -109,6 +122,7 @@ function RunSteps({ runId }: { runId: string }) {
   }
 
   const run = detail.data.data
+  const live = isRunActive(run.status)
 
   return (
     <div className="space-y-3">
@@ -133,6 +147,8 @@ function RunSteps({ runId }: { runId: string }) {
           <dd className="text-foreground">{run.materializations ?? NONE}</dd>
         </div>
       </dl>
+
+      <RunProgress runId={run.id} />
 
       {run.steps.length === 0 ? (
         <p className="text-sm text-muted-foreground">
@@ -159,7 +175,7 @@ function RunSteps({ runId }: { runId: string }) {
         </ul>
       )}
 
-      <RunLogs runId={run.id} />
+      <RunLogs runId={run.id} live={live} steps={run.steps.map((step) => step.step_key)} />
     </div>
   )
 }

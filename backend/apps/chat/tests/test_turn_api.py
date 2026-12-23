@@ -8,6 +8,7 @@ SPA received and what the agent was sent.
 import json
 
 import httpx
+import pytest
 from asgiref.sync import async_to_sync
 from django.test import AsyncClient
 
@@ -80,13 +81,21 @@ def test_a_bad_token_is_401(db, fake_agent):
     assert response.status_code == 401
 
 
-def test_an_api_key_may_not_ask(user, fake_agent):
-    # Keys only read (docs/adr/021), and asking is a POST: 403, as on every view.
+def test_an_api_key_may_ask(user, fake_agent):
+    # The one write a key is allowed (docs/adr/033): the add-in's chat.
     _, raw = ApiKey.issue(user, "a desktop client")
 
     response, _ = ask(f"Api-Key {raw}", QUESTION)
 
-    assert response.status_code == 403
+    assert response.status_code == 200
+    assert len(fake_agent.requests) == 1
+    assert f"/users/{user.pk}/" in str(fake_agent.requests[0].url)
+
+
+def test_a_bad_api_key_may_not_ask(db, fake_agent):
+    response, _ = ask("Api-Key gbk_000000000000_nope", QUESTION)
+
+    assert response.status_code == 401
     assert fake_agent.requests == []
 
 
@@ -163,6 +172,47 @@ def test_absent_context_fields_are_left_out(bearer, fake_agent):
     ask(bearer, QUESTION)
 
     assert fake_agent.body() == {"prompt": QUESTION["prompt"], "context": {}}
+
+
+def test_a_clicked_feature_goes_to_the_agent_with_its_attributes(bearer, fake_agent):
+    fake_agent.answer = stream(sse(("done", {"text": "", "references": []})))
+    feature = {
+        "asset_id": ASSET,
+        "properties": {"name": "Hariri school", "floors": 3, "open": True, "note": None},
+    }
+
+    response, _ = ask(bearer, {**QUESTION, "context": {"feature": feature}})
+
+    assert response.status_code == 200
+    assert fake_agent.body()["context"] == {"feature": feature}
+
+
+def test_a_clicked_feature_without_attributes_goes_with_none(bearer, fake_agent):
+    fake_agent.answer = stream(sse(("done", {"text": "", "references": []})))
+
+    ask(bearer, {**QUESTION, "context": {"feature": {"asset_id": ASSET}}})
+
+    assert fake_agent.body()["context"] == {"feature": {"asset_id": ASSET, "properties": {}}}
+
+
+@pytest.mark.parametrize(
+    "feature",
+    [
+        {"properties": {"name": "x"}},  # no asset
+        {"asset_id": "not-a-uuid", "properties": {}},
+        {"asset_id": ASSET, "properties": {f"c{i}": "v" for i in range(41)}},
+        {"asset_id": ASSET, "properties": {"name": "v" * 201}},
+        {"asset_id": ASSET, "properties": {"k" * 101: "v"}},
+        {"asset_id": ASSET, "properties": {"": "v"}},
+        {"asset_id": ASSET, "properties": {"name": ["a", "list"]}},
+        {"asset_id": ASSET, "properties": {"name": {"an": "object"}}},
+    ],
+)
+def test_a_clicked_feature_over_its_caps_is_400(bearer, fake_agent, feature):
+    response, _ = ask(bearer, {**QUESTION, "context": {"feature": feature}})
+
+    assert response.status_code == 400
+    assert fake_agent.requests == []
 
 
 def test_the_answer_is_relayed_event_by_event(bearer, fake_agent):

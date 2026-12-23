@@ -28,7 +28,9 @@ The client sends `Authorization: Api-Key <key>` on every request. The key
 signs in as its user, with that user's role.
 
 A key works only for reading: GET, HEAD and OPTIONS. Any other method gets a
-403, whoever owns the key.
+403, whoever owns the key. The two exceptions are the chat (docs/adr/033):
+asking a question (`POST /api/chat/sessions/{id}/turns`) and deleting one of
+the user's own sessions (`DELETE /api/chat/sessions/{id}`).
 
 These get a 401:
 - an unknown, mistyped or revoked key

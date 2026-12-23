@@ -271,6 +271,94 @@ describe('triggering a run', () => {
   })
 })
 
+describe('stopping a run', () => {
+  const STOP_URL = `POST /api/runs/${RUN_ID}/stop`
+  const running = () => ({
+    status: 200,
+    body: { results: [run({ status: 'STARTED', duration_seconds: null })], next_cursor: null },
+  })
+
+  it('is invisible to a Viewer', async () => {
+    mockFetch({ ...session('viewer'), [LIST_URL]: running() })
+    renderApp('/runs')
+
+    await screen.findByText('11111111')
+    expect(screen.queryByRole('button', { name: 'Stop run' })).not.toBeInTheDocument()
+  })
+
+  it('is not offered when no run is in progress', async () => {
+    mockFetch({
+      ...session('admin'),
+      [LIST_URL]: { status: 200, body: { results: [run()], next_cursor: null } },
+    })
+    renderApp('/runs')
+
+    await screen.findByText('11111111')
+    expect(screen.queryByRole('button', { name: 'Stop run' })).not.toBeInTheDocument()
+  })
+
+  it('stops nothing until an Admin confirms', async () => {
+    const { calls } = mockFetch({ ...session('admin'), [LIST_URL]: running() })
+    renderApp('/runs')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Stop run' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent('Stop run 11111111?')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Keep running' }))
+
+    expect(calls).not.toContain(STOP_URL)
+  })
+
+  it('asks the API to stop that run once the Admin confirms', async () => {
+    const { calls } = mockFetch({
+      ...session('admin'),
+      [LIST_URL]: running(),
+      [STOP_URL]: { status: 202, body: { id: RUN_ID, status: 'CANCELING' } },
+    })
+    renderApp('/runs')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Stop run' }))
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Stop run' }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Run 11111111 is stopping.')
+    expect(calls).toContain(STOP_URL)
+  })
+
+  it('says so when the run had already ended', async () => {
+    mockFetch({
+      ...session('admin'),
+      [LIST_URL]: running(),
+      [STOP_URL]: {
+        status: 409,
+        body: { detail: 'This run is not in progress', status: 'SUCCESS' },
+      },
+    })
+    renderApp('/runs')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Stop run' }))
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Stop run' }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Run 11111111 had already ended.')
+  })
+
+  it('reports that nothing was stopped when the pipeline service is down', async () => {
+    mockFetch({
+      ...session('admin'),
+      [LIST_URL]: running(),
+      [STOP_URL]: { status: 503, body: { detail: 'Dagster is unreachable' } },
+    })
+    renderApp('/runs')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Stop run' }))
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Stop run' }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent('the run was not stopped')
+  })
+})
+
 describe('the event log', () => {
   it('is not fetched until it is asked for', async () => {
     const { calls } = mockFetch({
@@ -432,5 +520,160 @@ describe('filtering and paging', () => {
 
     await screen.findByText('11111111')
     expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument()
+  })
+})
+
+describe('progress and a live log', () => {
+  const PROGRESS_URL = `GET /api/runs/${RUN_ID}/progress`
+  const step = (key: string, status: string) => ({
+    step_key: key,
+    status,
+    started_at: '2026-09-04T15:33:30+00:00',
+    ended_at: null,
+    duration_seconds: null,
+  })
+  const numbers = (done: number, overrides: Record<string, unknown> = {}) => ({
+    ...step('silver_documents', 'IN_PROGRESS'),
+    total: 400,
+    done,
+    left: 400 - done,
+    counts: { made: done - 2, moved: 0, unchanged: 0, failed: 2 },
+    seconds_per_file: 3,
+    seconds_left: (400 - done) * 3,
+    finish_at: '2026-09-04T16:30:00+00:00',
+    updated_at: '2026-09-04T16:00:00+00:00',
+    ...overrides,
+  })
+  const progress = (live: boolean, done: number) => ({
+    run_status: live ? 'STARTED' : 'SUCCESS',
+    live,
+    steps: [numbers(done)],
+    steps_done: live ? 1 : 2,
+    steps_started: 2,
+    files: { total: 400, done },
+  })
+
+  it('shows files done and left for each silver step', async () => {
+    mockFetch({
+      ...session('viewer'),
+      [LIST_URL]: { status: 200, body: { results: [run()], next_cursor: null } },
+      [DETAIL_URL]: { status: 200, body: detailBody() },
+      [PROGRESS_URL]: { status: 200, body: progress(false, 120) },
+    })
+    renderApp('/runs')
+    await userEvent.click(await screen.findByRole('button', { expanded: false }))
+
+    const block = await screen.findByRole('region', { name: 'Progress' })
+    expect(block).toHaveTextContent('120 of 400 files checked (30%)')
+    expect(within(block).getByRole('progressbar', { name: 'Silver documents' })).toHaveAttribute(
+      'aria-valuenow',
+      '120',
+    )
+    expect(block).toHaveTextContent('118 made, 2 failed')
+    expect(block).toHaveTextContent('280 left')
+  })
+
+  it('asks again every few seconds while the run is live, and stops when it ends', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const routes = {
+      ...session('viewer'),
+      [LIST_URL]: {
+        status: 200,
+        body: { results: [run({ status: 'STARTED', ended_at: null })], next_cursor: null },
+      },
+      [DETAIL_URL]: { status: 200, body: detailBody({ status: 'STARTED' }) },
+      [PROGRESS_URL]: { status: 200, body: progress(true, 100) },
+    }
+    const { calls } = mockFetch(routes)
+    renderApp('/runs')
+    await userEvent.click(await screen.findByRole('button', { expanded: false }))
+    expect(await screen.findByText('Live')).toBeInTheDocument()
+
+    routes[PROGRESS_URL] = { status: 200, body: progress(true, 200) }
+    await vi.advanceTimersByTimeAsync(5000)
+    await vi.waitFor(() =>
+      expect(screen.getByRole('region', { name: 'Progress' })).toHaveTextContent(
+        '200 of 400 files checked',
+      ),
+    )
+
+    routes[PROGRESS_URL] = { status: 200, body: progress(false, 400) }
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(await screen.findByText('Finished')).toBeInTheDocument()
+    const asked = calls.filter((c) => c === PROGRESS_URL).length
+    await vi.advanceTimersByTimeAsync(15000)
+    expect(calls.filter((c) => c === PROGRESS_URL).length).toBe(asked)
+    vi.useRealTimers()
+  })
+
+  it('reads one step only, from its chip', async () => {
+    const { calls } = mockFetch({
+      ...session('viewer'),
+      [LIST_URL]: { status: 200, body: { results: [run()], next_cursor: null } },
+      [DETAIL_URL]: {
+        status: 200,
+        body: detailBody({
+          steps: [step('silver_vector', 'SUCCESS'), step('silver_documents', 'SUCCESS')],
+        }),
+      },
+      [PROGRESS_URL]: { status: 200, body: progress(false, 400) },
+      [LOGS_URL]: {
+        status: 200,
+        body: { events: [event('INFO', 'everything')], next_cursor: 'c1', has_more: false },
+      },
+      [`${LOGS_URL}&step=silver_documents`]: {
+        status: 200,
+        body: {
+          events: [event('INFO', 'only documents', { step_key: 'silver_documents' })],
+          next_cursor: 'c1',
+          has_more: false,
+        },
+      },
+    })
+    renderApp('/runs')
+    await userEvent.click(await screen.findByRole('button', { expanded: false }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Show event log' }))
+    expect(await screen.findByText('everything')).toBeInTheDocument()
+
+    const chips = screen.getByRole('group', { name: 'Step' })
+    await userEvent.click(within(chips).getByRole('button', { name: 'Silver documents' }))
+    expect(await screen.findByText('only documents')).toBeInTheDocument()
+    expect(calls).toContain(`${LOGS_URL}&step=silver_documents`)
+  })
+
+  it('keeps adding new lines while the run is live', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const routes = {
+      ...session('viewer'),
+      [LIST_URL]: {
+        status: 200,
+        body: { results: [run({ status: 'STARTED', ended_at: null })], next_cursor: null },
+      },
+      [DETAIL_URL]: { status: 200, body: detailBody({ status: 'STARTED' }) },
+      [PROGRESS_URL]: { status: 200, body: progress(true, 100) },
+      [LOGS_URL]: {
+        status: 200,
+        body: { events: [event('INFO', 'first line')], next_cursor: 'c1', has_more: false },
+      },
+    }
+    mockFetch(routes)
+    renderApp('/runs')
+    await userEvent.click(await screen.findByRole('button', { expanded: false }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Show event log' }))
+    expect(await screen.findByText('first line')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull()
+
+    routes[LOGS_URL] = {
+      status: 200,
+      body: {
+        events: [event('INFO', 'first line'), event('INFO', 'a new line')],
+        next_cursor: 'c2',
+        has_more: false,
+      },
+    }
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(await screen.findByText('a new line')).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Follow new lines' })).toBeChecked()
+    vi.useRealTimers()
   })
 })

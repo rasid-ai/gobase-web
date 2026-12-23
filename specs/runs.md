@@ -24,9 +24,24 @@ Dagster has more run states than the page has colours for. Canceled runs,
 and any state a future Dagster adds, are shown named but in a muted
 style rather than being forced into a colour that would misreport them.
 
+## Live progress
+
+Opening a run shows a **Progress** block above its steps (docs/adr/040):
+files checked of the total across the silver steps, and steps done. Each
+silver step has a bar with its files done of its total, how many were
+made, moved, unchanged and failed, how many are left, the speed in
+seconds per file, and the time left with a finish time. A finished step
+shows a ✓ and how long it took. Steps that write no numbers (bronze,
+catalog) show their status in the step list only.
+
+While a run is unfinished, the opened run, its progress and its
+percentage in the list are asked again every 5 seconds, with a "Live"
+mark; asking stops when the run ends.
+
 ## Refreshing
 
-Run information updates only when the user asks for it. There is a
+For finished runs, run information updates only when the user asks for
+it. There is a
 refresh control, and the page says how long ago it last read. There is
 no background polling.
 
@@ -50,12 +65,32 @@ did not answer — offering an action that cannot succeed is worse than
 not offering it. A Viewer never sees the button, and is refused
 server-side regardless.
 
+## Stopping
+
+An Admin can stop a run that is in progress (docs/adr/041). While a run
+is queued, starting or running, a **Stop run** button shows beside **Run
+pipeline**. It names the newest unfinished run and asks for confirmation;
+dismissing the confirmation stops nothing.
+
+Stopping asks Dagster to end the run cleanly. The page then says the run
+is stopping; the run shows as Canceling, and as Canceled after a refresh
+once its process has ended. Files the run already finished are kept.
+
+A run that has already ended cannot be stopped: the server answers that
+it is not in progress, and the page says it had already ended. A Viewer
+never sees the button, and is refused server-side regardless.
+
 ## The event log
 
 A run's event log is read separately, a page at a time, and only when
 someone asks for it: opening a run shows its steps, and the log sits
 behind one more click. A log is hundreds of lines that matter only when
 something went wrong, so nothing is fetched until it is wanted.
+
+While the run is live, the open log keeps reading forward every 5
+seconds and adds the new lines, following the newest one unless "Follow
+new lines" is switched off. Chips above it pick one step (All,
+silver_documents, silver_vector…); each step's log starts from the top.
 
 The log is filtered by minimum level and starts at info. Dagster writes
 most of a run at debug level — fourteen of the first real run's eighteen

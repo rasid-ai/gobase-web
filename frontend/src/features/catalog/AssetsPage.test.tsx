@@ -899,3 +899,181 @@ describe('browsing by dataset', () => {
     )
   })
 })
+
+describe('File stats', () => {
+  const FILE_STATS = 'GET /api/catalog/file-stats'
+  const counts = (readable: number, notSupported: number, failed: number, waiting: number) => ({
+    readable,
+    not_supported: notSupported,
+    failed,
+    waiting,
+  })
+  const row = (name: string, category: string | null, files: ReturnType<typeof counts>) => ({
+    name,
+    category,
+    files,
+    bytes: counts(
+      files.readable * 1000,
+      files.not_supported * 1000,
+      files.failed * 1000,
+      files.waiting * 1000,
+    ),
+  })
+  const failure = (path: string, label: string) => ({
+    path,
+    category: 'documents',
+    extension: 'pdf',
+    dataset: 'reports',
+    step: 'convert',
+    label,
+    reason: `RuntimeError: ${label}`,
+  })
+  const body = {
+    made_at: '2026-12-14T09:30:00Z',
+    run_id: 'abc',
+    run_status: 'failure',
+    totals: {
+      files: counts(62, 20, 3, 15),
+      bytes: counts(62000, 20000, 3000, 15000),
+    },
+    categories: [
+      row('vectors', null, counts(50, 0, 1, 9)),
+      row('documents', null, counts(12, 0, 2, 6)),
+      row('cad', null, counts(0, 20, 0, 0)),
+    ],
+    file_types: [
+      row('shp', 'vectors', counts(40, 0, 1, 9)),
+      row('dwg', 'cad', counts(0, 20, 0, 0)),
+      row('kml', 'vectors', counts(10, 0, 0, 0)),
+      row('pdf', 'documents', counts(12, 0, 2, 6)),
+    ],
+    datasets: [row('roads', null, counts(50, 0, 1, 9)), row('reports', null, counts(12, 20, 2, 6))],
+    notes: { dwg: 'Kept as a copy. The agent sees its name, not its content.' },
+    helper_files: { files: 140, bytes: 5000 },
+    failures: [
+      failure('reports/a.pdf', 'The GPU ran out of memory'),
+      failure('reports/b.pdf', 'The GPU ran out of memory'),
+      failure('roads/x.shp', 'No coordinate system'),
+    ],
+    failure_labels: [
+      { label: 'The GPU ran out of memory', files: 2 },
+      { label: 'No coordinate system', files: 1 },
+    ],
+    failures_total: 3,
+  }
+
+  async function openStats(status = 200, answer: unknown = body) {
+    const { calls } = mockFetch({
+      ...session(),
+      [FIRST_PAGE]: { status: 200, body: page() },
+      [FILE_STATS]: { status, body: answer },
+    })
+    const user = userEvent.setup()
+    await openAssets()
+    // Nothing is read until the panel is asked for.
+    expect(calls.some((call) => call.startsWith(FILE_STATS))).toBe(false)
+    await user.click(screen.getByRole('button', { name: /file stats/i }))
+    return { user, panel: screen.getByRole('dialog', { name: /what the agent can read/i }) }
+  }
+
+  it('leads with how much the agent can read, then the categories', async () => {
+    const { user, panel } = await openStats()
+
+    expect(await within(panel).findByText(/^the agent can read/i)).toHaveTextContent(
+      'The agent can read 62% of your files',
+    )
+    expect(within(panel).getByText(/after a run that failed/i)).toBeInTheDocument()
+    const legend = within(panel).getByRole('list', { name: 'Legend' })
+    expect(legend).toHaveTextContent('Failed3 · 3.0%')
+
+    const rows = within(panel).getAllByRole('list', { name: 'Rows' })[0]
+    const items = within(rows).getAllByRole('listitem')
+    expect(items[0]).toHaveTextContent('Geospatial vectors')
+    expect(items[0]).toHaveTextContent('83% readable')
+    expect(items[2]).toHaveTextContent('CAD drawings')
+    expect(items[2].querySelector('[data-state="readable"]')).toBeNull()
+    expect(within(panel).getByText(/140 helper files/)).toBeInTheDocument()
+
+    // A category opens to its file types, each with why it is not read.
+    await user.click(within(items[2]).getByRole('button', { expanded: false }))
+    const nested = within(panel).getByRole('list', { name: 'File types in this category' })
+    expect(nested).toHaveTextContent('.dwg')
+    expect(nested).toHaveTextContent('The agent sees its name, not its content.')
+
+    await user.keyboard('{Escape}')
+    expect(panel).toHaveAttribute('aria-hidden', 'true')
+  })
+
+  it('switches to size, to file types and datasets, and to pies', async () => {
+    const { user, panel } = await openStats()
+    await within(panel).findByText(/^the agent can read/i)
+
+    await user.click(within(panel).getByRole('radio', { name: 'Size' }))
+    expect(within(panel).getByText(/^the agent can read/i)).toHaveTextContent('62% of your data')
+    expect(within(panel).getByText('62 KB of 100 KB')).toBeInTheDocument()
+
+    // File types sit under their category, in the fixed category order.
+    await user.click(within(panel).getByRole('tab', { name: 'File types' }))
+    const sections = within(panel).getAllByRole('region')
+    expect(sections.map((section) => section.getAttribute('aria-label'))).toEqual([
+      'Geospatial vectors',
+      'Documents',
+      'CAD drawings',
+    ])
+    expect(sections[0]).toHaveTextContent(/\.shp.*\.kml/)
+
+    await user.click(within(panel).getByRole('tab', { name: 'Datasets' }))
+    await user.click(within(panel).getByRole('radio', { name: 'Pies' }))
+    const pies = within(within(panel).getByRole('list', { name: 'Rows' })).getAllByRole('listitem')
+    expect(pies).toHaveLength(2)
+    expect(pies[1]).toHaveTextContent('reports')
+    expect(pies[1].querySelector('[data-state="not_supported"]')).toBeTruthy()
+  })
+
+  it('narrows every view to one state from the legend', async () => {
+    const { user, panel } = await openStats()
+    await within(panel).findByText(/^the agent can read/i)
+
+    await user.click(within(panel).getByRole('button', { name: /not supported yet/i }))
+    const items = within(within(panel).getByRole('list', { name: 'Rows' })).getAllByRole('listitem')
+    expect(items).toHaveLength(1)
+    expect(items[0]).toHaveTextContent('CAD drawings')
+  })
+
+  it('keeps the categories in their fixed order when a state is focused', async () => {
+    const { user, panel } = await openStats()
+    await within(panel).findByText(/^the agent can read/i)
+
+    // Documents have more failed files than vectors, but vectors stay first.
+    await user.click(within(panel).getByRole('button', { name: /^failed/i }))
+    const items = within(within(panel).getByRole('list', { name: 'Rows' })).getAllByRole('listitem')
+    expect(items.map((item) => item.textContent)).toEqual([
+      expect.stringContaining('Geospatial vectors'),
+      expect.stringContaining('Documents'),
+    ])
+  })
+
+  it('lists failed files by a plain reason, with the error', async () => {
+    const { user, panel } = await openStats()
+    await within(panel).findByText(/^the agent can read/i)
+
+    await user.click(within(panel).getByRole('tab', { name: 'Failed files (3)' }))
+    const groups = within(panel).getByRole('list', { name: 'Failures by reason' })
+    expect(groups).toHaveTextContent('The GPU ran out of memory2 files')
+    await user.click(within(groups).getByRole('button', { name: /gpu ran out of memory/i }))
+    const files = within(panel).getByRole('list', { name: 'Files: The GPU ran out of memory' })
+    expect(within(files).getAllByRole('listitem')).toHaveLength(2)
+    expect(files).toHaveTextContent('reports/a.pdf')
+    expect(files).toHaveTextContent('RuntimeError: The GPU ran out of memory')
+  })
+
+  it('says when there are no stats yet', async () => {
+    const { panel } = await openStats(404, {})
+    expect(await within(panel).findByText(/no stats yet/i)).toBeInTheDocument()
+  })
+
+  it('says when the stats cannot be loaded', async () => {
+    const { panel } = await openStats(503, {})
+    expect(await within(panel).findByText(/could not be loaded/i)).toBeInTheDocument()
+  })
+})

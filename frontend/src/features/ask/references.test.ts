@@ -81,6 +81,13 @@ describe('groupReferences', () => {
     expect(grouped.layers).toEqual([layer])
   })
 
+  it('hands over no layer for a count of 0, but still cites the asset (gobase-agent ADR-014)', () => {
+    const grouped = groupReferences([{ kind: 'layer', asset_id: ROADS, total: 0 }])
+
+    expect(grouped.layers).toEqual([])
+    expect(grouped.citations.map((c) => c.assetId)).toEqual([ROADS])
+  })
+
   it('keeps one layer per asset, the later one', () => {
     const later: ChatReference = { kind: 'layer', asset_id: ROADS, total: 9 }
     const grouped = groupReferences([{ kind: 'layer', asset_id: ROADS, total: 3 }, later])

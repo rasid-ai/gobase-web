@@ -19,7 +19,7 @@ from rest_framework.exceptions import APIException
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import esri
+from . import esri, placeholder
 from .serializers import PlaceSearchQuerySerializer, PlaceSearchSerializer
 
 logger = logging.getLogger(__name__)
@@ -58,7 +58,7 @@ class PlaceSearchView(APIView):
         # would spend a round trip to be told the same thing. The detail
         # differs from the unreachable one so an operator can tell which of the
         # two happened from the log, while the caller sees one message.
-        if not settings.ESRI_API_KEY:
+        if not settings.ESRI_API_KEY and not settings.PLACEHOLDER_URL:
             logger.warning("Address search asked for, but no API key is configured")
             raise GeocoderUnreachable("Address search is not configured")
 
@@ -77,6 +77,12 @@ def _find(text: str) -> list[dict]:
     "Token required" — which is configuration, aimed at someone who cannot fix
     it. It goes to the log instead.
     """
+    if not settings.ESRI_API_KEY:
+        try:
+            return placeholder.find_places(text)
+        except placeholder.PlaceholderUnavailable as exc:
+            logger.warning("Offline geocoder unreachable: %s", exc)
+            raise GeocoderUnreachable() from exc
     try:
         return esri.find_places(text)
     except esri.EsriUnavailable as exc:

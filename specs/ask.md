@@ -54,7 +54,9 @@ with markers, `[A1]`. The panel shows only what the answer cited
 - **Citations**, under the text: every cited asset, in marker order and with
   the same number — name, data type, and `p. N` for a passage. An asset cited
   at a page gets no second chip without one. Selecting one opens a
-  document's PDF in a new tab, at the cited page. Anything else, or a PDF
+  document's PDF in a new tab, at the cited page; a video or a voice note
+  plays from the cited moment, which the chip shows as a clock (`0:12`) in
+  place of `p. N` (docs/adr/034). Anything else, or a PDF
   that can't be fetched, opens the asset's metadata in the map's pane. The
   name and type come with the reference; a reference without them is looked
   up in the catalog. (Until 2026-11-15 a box below repeated every cited
@@ -91,6 +93,21 @@ selected", "this point", or "the current view".
 
 Restricting retrieval to that area is the agent's job, through the backend
 endpoints its tools call.
+
+**A clicked feature** (2026-12-23, docs/adr/043). While a feature's card is
+open on the map (specs/map.md, "A clicked feature"), every question also
+carries that feature: the asset it belongs to and its attributes. The line
+above the box adds "· 1 feature clicked". "Tell me more" on the card opens
+Ask and asks "Tell me more about this feature."; with the Ask window open,
+the question is asked there. Closing the card takes the feature out of the
+next question.
+
+Only plain values go: at most 40 attributes, names up to 100 characters,
+text up to 200. The frontend drops empty attributes, sends a list or an
+object as its JSON text, cuts long text with "…" and keeps the first 40. The
+backend answers 400 to anything over. The agent gets the attributes as data
+in its note on the question and may cite the feature's asset
+(gobase-agent docs/adr/016). **Not yet tried with a real model.**
 
 **An answer's layer is drawn for its own place and filter** (2026-11-15).
 The layer keeps the reference's `area` (or `bbox`) and `filter`, and `/data`
@@ -130,6 +147,26 @@ question.
 The conversation lives with the page, not the panel: closing the panel keeps
 an answer streaming, and an answer that ends while it is closed puts a dot on
 the Ask toggle.
+
+## Width and the Ask window
+
+**Built (2026-12-09), docs/adr/035.** The docked panel opens 34rem wide. Its
+left edge resizes it (drag, or arrow keys) between 24rem and 60 % of the
+window, and the width is kept in the browser for the next visit.
+
+The pop-out button in the header moves the conversation to its own window,
+`/ask?session=<id>`, for a second screen. The docked panel closes; the Ask
+toggle then brings the window forward. The map tab keeps sending the window
+what "here" is, and the window's answers still draw layers and move the map
+in the map tab. Closing the window docks the conversation again. Checked in
+vitest; **not yet checked in a browser by hand.**
+
+## Opening a cited document
+
+A PDF opens at the cited page; a recording plays from the cited second
+(docs/adr/034). A Word, PowerPoint or Excel file is downloaded under its own
+name, and the chip names the place as "p. 4", "slide 3" or "sheet 2". A
+Markdown or text file opens as plain text (docs/adr/036).
 
 ## States
 

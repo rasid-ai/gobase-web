@@ -37,8 +37,9 @@ Changing any of these is a decision worth an ADR.
   See docs/adr/011. Desktop clients are the other: the backend hands them
   short-lived, read-only lake credentials for one raster. See docs/adr/022.
 - Agent-issued SQL is SELECT-only, rejected before execution.
-- Dagster only via its GraphQL API; the sole mutation is `launchRun`,
-  Admin-only. See docs/adr/004.
+- Dagster only via its GraphQL API; the only mutations are `launchRun` and
+  `terminateRun` (stop a run), both Admin-only. See docs/adr/004 and
+  docs/adr/041.
 - MapLibre GL, not Leaflet. See docs/adr/003.
 - Every factual answer about the data cites asset UUIDs from the catalog.
 - Design tokens only — never hardcode hex or raw Tailwind color classes.

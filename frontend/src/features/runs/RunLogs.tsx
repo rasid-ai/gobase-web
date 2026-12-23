@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { useRunsLogs } from '@/api/generated/runs/runs'
 import type { LogEvent } from '@/api/generated/model'
@@ -7,7 +7,9 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 
+import { formatStepKey } from './formatRun'
 import { atLeast, DEFAULT_MIN_LEVEL, LEVEL_CHOICES, levelTone, type LogLevel } from './logLevels'
+import { LIVE_MS } from './RunProgress'
 
 const PAGE_SIZE = 200
 const TIME = new Intl.DateTimeFormat(undefined, {
@@ -23,8 +25,19 @@ const TIME = new Intl.DateTimeFormat(undefined, {
  * It is not shown by default on purpose: steps are the reason to open a run,
  * and a log is hundreds of lines that only matter when something went wrong.
  * Nothing is fetched until it is asked for.
+ *
+ * While the run is live the open log keeps reading forward every few seconds
+ * and adds the new lines (docs/adr/040). It can show one step's lines only.
  */
-export function RunLogs({ runId }: { runId: string }) {
+export function RunLogs({
+  runId,
+  live = false,
+  steps = [],
+}: {
+  runId: string
+  live?: boolean
+  steps?: readonly string[]
+}) {
   const [open, setOpen] = useState(false)
 
   return (
@@ -37,18 +50,102 @@ export function RunLogs({ runId }: { runId: string }) {
       >
         {open ? 'Hide event log' : 'Show event log'}
       </button>
-      {open && <LogStream runId={runId} />}
+      {open && <LogView runId={runId} live={live} steps={steps} />}
     </div>
   )
 }
 
-function LogStream({ runId }: { runId: string }) {
+function LogView({
+  runId,
+  live,
+  steps,
+}: {
+  runId: string
+  live: boolean
+  steps: readonly string[]
+}) {
+  const [step, setStep] = useState<string | null>(null)
   const [minLevel, setMinLevel] = useState<LogLevel>(DEFAULT_MIN_LEVEL)
+  const choices = [null, ...steps]
+
+  return (
+    <div className="mt-3 space-y-3">
+      {steps.length > 1 && (
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Step">
+          <span className="font-mono text-[11px] uppercase tracking-[0.06em] text-muted-foreground">
+            Step
+          </span>
+          {choices.map((choice) => (
+            <button
+              key={choice ?? 'all'}
+              type="button"
+              aria-pressed={step === choice}
+              onClick={() => setStep(choice)}
+              className={cn(
+                'rounded-full border px-2.5 py-0.5 text-xs transition-colors',
+                step === choice
+                  ? 'border-primary/40 bg-primary/10 text-primary'
+                  : 'border-border text-muted-foreground hover:text-foreground',
+              )}
+            >
+              {choice ? formatStepKey(choice) : 'All'}
+            </button>
+          ))}
+        </div>
+      )}
+      {/* A new step starts its own reading from the top. */}
+      <LogStream
+        key={step ?? 'all'}
+        runId={runId}
+        live={live}
+        step={step}
+        minLevel={minLevel}
+        setMinLevel={setMinLevel}
+      />
+    </div>
+  )
+}
+
+function LogStream({
+  runId,
+  live,
+  step,
+  minLevel,
+  setMinLevel,
+}: {
+  runId: string
+  live: boolean
+  step: string | null
+  minLevel: LogLevel
+  setMinLevel: (level: LogLevel) => void
+}) {
   const [pages, setPages] = useState<LogEvent[][]>([])
   const [cursor, setCursor] = useState<string | null>(null)
+  const [follow, setFollow] = useState(true)
+  const list = useRef<HTMLUListElement>(null)
 
-  const logs = useRunsLogs(runId, { limit: PAGE_SIZE, ...(cursor ? { cursor } : {}) })
+  const logs = useRunsLogs(
+    runId,
+    { limit: PAGE_SIZE, ...(cursor ? { cursor } : {}), ...(step ? { step } : {}) },
+    { query: { refetchInterval: live ? LIVE_MS : false } },
+  )
   const current = logs.data?.status === 200 ? logs.data.data : null
+
+  // Live: a full page moves on by itself, so new lines keep arriving. Set
+  // during render (React's "adjust state when a prop changes"), guarded by
+  // the cursor, so it moves once per page.
+  if (live && current?.has_more && current.next_cursor && current.next_cursor !== cursor) {
+    setPages([...pages, [...current.events]])
+    setCursor(current.next_cursor)
+  }
+
+  // The run just ended: read once more for its last lines.
+  const wasLive = useRef(live)
+  const { refetch } = logs
+  useEffect(() => {
+    if (wasLive.current && !live) void refetch()
+    wasLive.current = live
+  }, [live, refetch])
 
   // Pages accumulate: the log reads forward from a cursor, so each answer is
   // appended rather than replacing what is already on screen.
@@ -56,9 +153,13 @@ function LogStream({ runId }: { runId: string }) {
   const events = seen.flat().filter((event) => atLeast(event.level, minLevel))
   const hidden = seen.flat().length - events.length
 
+  useEffect(() => {
+    if (live && follow && list.current) list.current.scrollTop = list.current.scrollHeight
+  }, [live, follow, events.length])
+
   if (logs.isPending && pages.length === 0) {
     return (
-      <div className="mt-3 space-y-2" aria-busy="true" aria-label="Loading the event log">
+      <div className="space-y-2" aria-busy="true" aria-label="Loading the event log">
         <Skeleton className="h-4 w-full" />
         <Skeleton className="h-4 w-4/5" />
         <Skeleton className="h-4 w-3/5" />
@@ -68,7 +169,7 @@ function LogStream({ runId }: { runId: string }) {
 
   if (logs.data?.status !== 200) {
     return (
-      <Alert className="mt-3">
+      <Alert>
         {logs.data?.status === 404
           ? 'This run is no longer in Dagster.'
           : 'The event log could not be loaded.'}
@@ -77,7 +178,7 @@ function LogStream({ runId }: { runId: string }) {
   }
 
   return (
-    <div className="mt-3 space-y-3">
+    <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-mono text-[11px] uppercase tracking-[0.06em] text-muted-foreground">
           Level
@@ -101,21 +202,33 @@ function LogStream({ runId }: { runId: string }) {
         {hidden > 0 && (
           <span className="text-xs text-muted-foreground">{hidden} hidden by this level</span>
         )}
+        {live && (
+          <label className="ml-auto flex items-center gap-1.5 text-xs text-muted-foreground">
+            <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} />
+            Follow new lines
+          </label>
+        )}
       </div>
 
       {events.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          Nothing at this level. Dagster logs most of a run at debug level.
+          {live
+            ? 'Nothing at this level yet. New lines appear as the run goes.'
+            : 'Nothing at this level. Dagster logs most of a run at debug level.'}
         </p>
       ) : (
-        <ul className="max-h-96 overflow-y-auto rounded-md border border-border bg-input/40">
+        <ul
+          ref={list}
+          aria-label="Log lines"
+          className="max-h-96 overflow-y-auto rounded-md border border-border bg-input/40"
+        >
           {events.map((event, index) => (
             <LogLine key={`${event.timestamp}-${index}`} event={event} />
           ))}
         </ul>
       )}
 
-      {current?.has_more && (
+      {current?.has_more && !live && (
         <Button
           variant="outline"
           size="sm"

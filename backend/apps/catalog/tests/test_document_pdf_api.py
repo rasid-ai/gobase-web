@@ -124,3 +124,32 @@ def test_an_unreachable_lake_is_a_503(as_viewer, pdf_on_disk, monkeypatch):
     monkeypatch.setattr(lake, "read_blob", unreachable)
 
     assert as_viewer.get(URL).status_code == 503
+
+
+@pytest.mark.parametrize(
+    ("name", "content_type"),
+    [
+        ("arrivals hall.mp4", "video/mp4"),
+        ("briefing.mp3", "audio/mpeg"),
+        ("runway.jpeg", "image/jpeg"),
+        ("notes.unknownkind", "application/octet-stream"),
+    ],
+)
+def test_a_recording_or_a_picture_is_served_as_what_it_is(
+    as_viewer, tmp_path, monkeypatch, name, content_type
+):
+    # docs/adr/034: the same endpoint serves whatever file the document was
+    # made from, typed by its extension so the browser can play or show it.
+    path = tmp_path / name
+    path.write_bytes(b"not a real file, only bytes")
+    monkeypatch.setattr(
+        kb,
+        "document_pdf",
+        lambda asset_id: {"pdf_uri": str(path), "content_hash": "ab12" * 16, "filename": name},
+    )
+
+    response = as_viewer.get(URL)
+
+    assert response.status_code == 200
+    assert response["Content-Type"] == content_type
+    assert response.content == b"not a real file, only bytes"

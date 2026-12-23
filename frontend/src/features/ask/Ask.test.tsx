@@ -18,6 +18,8 @@ import { PAGE_SIZE } from '@/features/workspace/useAssetFeatures'
 import { windowFor } from '@/features/workspace/view'
 import { type Route, fakeTab, mockFetch, openStream, renderApp, resetSession } from '@/test/harness'
 
+import type { AskMessage } from './askChannel'
+
 /** Where the stub map is looking. */
 const HOME: Bbox = [35.4, 33.7, 35.7, 34.0]
 const camera = {
@@ -557,5 +559,172 @@ describe('sessions', () => {
     // The open session was the deleted one, so the conversation starts afresh.
     await user.click(within(panel).getByRole('button', { name: 'Sessions' }))
     expect(within(panel).getByRole('heading', { name: 'New chat' })).toBeTruthy()
+  })
+})
+
+describe('the panel width', () => {
+  beforeEach(() => window.localStorage.removeItem('ask.width'))
+
+  it('opens 34rem wide, and its edge resizes it and keeps the width', async () => {
+    vi.stubGlobal('innerWidth', 1600)
+    mockFetch(routes())
+    const user = userEvent.setup()
+    renderApp('/map')
+
+    const panel = await openAsk(user)
+    expect(panel.style.width).toBe('544px')
+
+    const edge = within(panel).getByRole('separator', { name: 'Resize Ask' })
+    edge.focus()
+    await user.keyboard('{ArrowLeft}{ArrowLeft}')
+    expect(panel.style.width).toBe('608px')
+    expect(window.localStorage.getItem('ask.width')).toBe('608')
+
+    // Never narrower than 24rem, never more than 60 % of the window.
+    await user.keyboard('{Home}')
+    expect(panel.style.width).toBe('384px')
+    await user.keyboard('{End}')
+    expect(panel.style.width).toBe('960px')
+  })
+})
+
+describe('the Ask window (docs/adr/035)', () => {
+  /** The other end of the channel, as the window (or the map) would hold it. */
+  function peer() {
+    const channel = new BroadcastChannel('ask')
+    const heard: AskMessage[] = []
+    channel.onmessage = (event: MessageEvent<AskMessage>) => heard.push(event.data)
+    return { channel, heard }
+  }
+
+  it('pops the conversation out, then the toggle shows the window and the map follows it', async () => {
+    const open = vi.fn(() => ({ focus: vi.fn() }) as unknown as Window)
+    vi.stubGlobal('open', open)
+    mockFetch(routes())
+    const user = userEvent.setup()
+    renderApp('/map')
+    const other = peer()
+
+    const panel = await openAsk(user)
+    await user.click(within(panel).getByRole('button', { name: 'Move Ask to its own window' }))
+
+    // Nothing asked yet, so no stored session to name.
+    expect(open).toHaveBeenCalledWith('/ask', 'geo-portal-ask', expect.any(String))
+    expect(screen.queryByRole('complementary', { name: 'Ask' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Show the Ask window' }))
+    expect(open).toHaveBeenLastCalledWith('', 'geo-portal-ask')
+
+    // The map tells the window what "here" is…
+    await waitFor(() => expect(other.heard.some((m) => m.type === 'context')).toBe(true))
+    const context = other.heard.find((m) => m.type === 'context')
+    expect(context).toMatchObject({ scope: 'view', context: { viewport: [35.4, 33.7, 35.7, 34] } })
+
+    // …and acts on what the window's answers put on the map.
+    other.channel.postMessage({
+      type: 'frame',
+      bbox: [35.1, 33.0, 36.6, 34.7],
+    } satisfies AskMessage)
+    await waitFor(() => expect(camera.fitBounds).toHaveBeenCalled())
+
+    // Closing the window docks the conversation again.
+    other.channel.postMessage({ type: 'window-closed', sessionId: null } satisfies AskMessage)
+    expect(await screen.findByRole('complementary', { name: 'Ask' })).toBeTruthy()
+    other.channel.close()
+  })
+
+  it('opens a stored session in the window, and asks about what the map sends', async () => {
+    mockFetch(
+      routes({
+        [`GET ${getChatSessionRetrieveUrl(STORED)}`]: {
+          status: 200,
+          body: {
+            session_id: STORED,
+            title: 'Flood extent along the eastern wadi',
+            created_at: '2026-10-31T09:00:00Z',
+            updated_at: '2026-10-31T09:05:00Z',
+            turns: [
+              {
+                prompt: 'Where did the wadi flood?',
+                text: 'Along the eastern bank.',
+                references: [],
+                incomplete: false,
+              },
+            ],
+          },
+        },
+      }),
+    )
+    const other = peer()
+    renderApp(`/ask?session=${STORED}`)
+
+    const panel = await screen.findByRole('complementary', { name: 'Ask' })
+    expect(await within(panel).findByText(/Along the eastern bank/)).toBeTruthy()
+    expect(within(panel).queryByRole('button', { name: 'Close Ask' })).toBeNull()
+    expect(within(panel).queryByRole('separator')).toBeNull()
+    expect(within(panel).getByText(/The map is closed/)).toBeTruthy()
+    await waitFor(() => expect(other.heard).toContainEqual({ type: 'window-open' }))
+
+    other.channel.postMessage({
+      type: 'context',
+      context: { point: [35.5, 33.85] },
+      scope: 'point',
+      assetSelected: true,
+      featureClicked: false,
+    } satisfies AskMessage)
+    expect(
+      await within(panel).findByText('Asking about · this point · 1 asset selected'),
+    ).toBeTruthy()
+
+    // "Back to map" hands the chat back to the map tab, once, and closes the window.
+    const close = vi.fn()
+    vi.stubGlobal('close', close)
+    await userEvent.setup().click(within(panel).getByRole('button', { name: /Back to map/ }))
+    await waitFor(() =>
+      expect(other.heard.filter((m) => m.type === 'window-closed')).toEqual([
+        { type: 'window-closed', sessionId: STORED },
+      ]),
+    )
+    expect(close).toHaveBeenCalled()
+    other.channel.close()
+  })
+
+  it('asks the question the map sends, about the feature clicked there (docs/adr/043)', async () => {
+    const { fetchMock } = mockFetch(
+      routes({
+        [TURN]: {
+          status: 200,
+          stream: [sse({ event: 'done', text: 'It is a clinic.', references: [] })],
+        },
+      }),
+    )
+    const other = peer()
+    renderApp('/ask')
+    const panel = await screen.findByRole('complementary', { name: 'Ask' })
+    await waitFor(() => expect(other.heard).toContainEqual({ type: 'window-open' }))
+    const feature = { asset_id: ROADS, properties: { name: 'Zahle clinic', beds: 40 } }
+
+    // The map sends what "here" is, then the question, one right after the other.
+    other.channel.postMessage({
+      type: 'context',
+      context: { viewport: HOME, feature },
+      scope: 'view',
+      assetSelected: false,
+      featureClicked: true,
+    } satisfies AskMessage)
+    other.channel.postMessage({
+      type: 'ask',
+      prompt: 'Tell me more about this feature.',
+    } satisfies AskMessage)
+
+    expect(await within(panel).findByText(/It is a clinic\./)).toBeTruthy()
+    expect(
+      within(panel).getByText('Asking about · the current view · 1 feature clicked'),
+    ).toBeTruthy()
+    const call = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/turns'))!
+    expect(JSON.parse((call[1] as RequestInit).body as string)).toEqual({
+      prompt: 'Tell me more about this feature.',
+      context: { viewport: HOME, feature },
+    })
+    other.channel.close()
   })
 })

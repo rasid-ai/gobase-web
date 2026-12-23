@@ -21,6 +21,7 @@ import {
   ingestedAfter,
   type SearchKind,
 } from './AssetFilters'
+import { FileStats } from './FileStats'
 import { PassagesBody } from './PassagesBody'
 import { PAGE_SIZE, useAssetPage } from './useAssetPage'
 
@@ -312,6 +313,7 @@ export function AssetsPage() {
                 )
               : read && <p className={MICRO}>{countLabel(page, total)}</p>}
           <span className="flex-1" />
+          <FileStats />
           {/*
             Datasets are listed by name and a question's answer is ranked;
             only a list of assets has orderings to choose.

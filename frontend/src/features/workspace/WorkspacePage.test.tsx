@@ -9,10 +9,11 @@ import {
   getCatalogDatasetListUrl,
   getCatalogSimilarAssetsUrl,
 } from '@/api/generated/catalog/catalog'
+import { getChatSessionListUrl, getChatTurnCreateUrl } from '@/api/generated/chat/chat'
 import { getMapAssetDataUrl, getMapAssetDetailUrl } from '@/api/generated/map/map'
 import type { Bbox } from '@/features/places/bbox'
 import { serializeBbox } from '@/features/places/bbox'
-import { fakeTab, forgetTab, mockFetch, renderApp, resetSession } from '@/test/harness'
+import { type Route, fakeTab, forgetTab, mockFetch, renderApp, resetSession } from '@/test/harness'
 
 import { PANE_LIMIT, type PanePlace } from './AssetPanel'
 import { MATCHES } from './SemanticPane'
@@ -76,10 +77,12 @@ vi.mock('react-map-gl/maplibre', async () => {
     onClick,
     onLoad,
     onMoveEnd,
+    interactiveLayerIds,
     ref,
   }: {
     children?: React.ReactNode
-    onClick?: (event: { lngLat: { lng: number; lat: number } }) => void
+    onClick?: (event: { lngLat: { lng: number; lat: number }; features?: unknown[] }) => void
+    interactiveLayerIds?: string[]
     onLoad?: () => void
     onMoveEnd?: () => void
     ref?: { current: unknown }
@@ -97,6 +100,25 @@ vi.mock('react-map-gl/maplibre', async () => {
         {/* Stands in for clicking the map in point mode. */}
         <button type="button" onClick={() => onClick?.({ lngLat: { lng: 13.73, lat: 51.05 } })}>
           map surface
+        </button>
+        {/*
+        Stands in for clicking the third feature (the polygon) of the first
+        drawn layer. The real map hands back its own copy of the attributes,
+        with nulls dropped and nested values as text; the stub does the same.
+        */}
+        <button
+          type="button"
+          onClick={() => {
+            const fill = interactiveLayerIds?.find((id) => id.endsWith('-fill'))
+            onClick?.({
+              lngLat: { lng: 13.75, lat: 51.03 },
+              features: fill
+                ? [{ id: 2, layer: { id: fill }, properties: { name: 'map copy' } }]
+                : [],
+            })
+          }}
+        >
+          drawn feature
         </button>
         {/* Stands in for a pan or zoom coming to rest. */}
         <button type="button" onClick={() => onMoveEnd?.()}>
@@ -127,7 +149,7 @@ vi.mock('react-map-gl/maplibre', async () => {
         data-filter={JSON.stringify(filter ?? null)}
       />
     ),
-    Marker: () => <div data-marker />,
+    Marker: ({ children }: { children?: React.ReactNode }) => <div data-marker>{children}</div>,
   }
 })
 
@@ -350,6 +372,10 @@ describe('drawing a vector asset', () => {
 
     expect(await filterOf('fill')).toContain('MultiPolygon')
     expect(await filterOf('line')).toContain('MultiLineString')
+    // Zoomed out, every polygon and line also has a dot (docs/adr/037).
+    expect(await filterOf('outline')).toContain('MultiPolygon')
+    expect(document.querySelector(`[data-layer="asset-${ASSET_ID}-markers"]`)).toBeTruthy()
+    expect(document.querySelector(`[data-layer="asset-${ASSET_ID}-clusters"]`)).toBeTruthy()
     expect(await filterOf('point')).toContain('MultiPoint')
   })
 
@@ -463,6 +489,160 @@ describe('drawing a vector asset', () => {
   })
 })
 
+describe('clicking a drawn feature', () => {
+  /** The polygon, third in the file, with attributes worth telling apart. */
+  function withAttributes() {
+    const body = data()
+    body.features[2].properties = {
+      name: 'Zahle clinic',
+      beds: 40,
+      closed_on: null,
+    } as unknown as { name: string }
+    return body
+  }
+
+  async function drawRoads(
+    user: ReturnType<typeof userEvent.setup>,
+    extra: Record<string, Route> = {},
+  ) {
+    const mocked = mockFetch({
+      ...session(),
+      ...pane(POINT),
+      [DATA_URL]: { status: 200, body: withAttributes() },
+      ...extra,
+    })
+    renderApp('/map')
+    await clickMap(user)
+    await user.click(screen.getByRole('button', { name: /^Draw roads$/ }))
+    await waitFor(() => {
+      expect(document.querySelector(`[data-layer="asset-${ASSET_ID}-fill"]`)).toBeTruthy()
+    })
+    return mocked
+  }
+
+  it("shows the feature's attributes as the file holds them", async () => {
+    const user = userEvent.setup()
+    await drawRoads(user)
+
+    await user.click(screen.getByRole('button', { name: 'drawn feature' }))
+
+    const card = within(await screen.findByRole('dialog', { name: 'Feature of roads' }))
+    expect(card.getByText('Zahle clinic')).toBeInTheDocument()
+    expect(card.getByText('beds')).toBeInTheDocument()
+    expect(card.getByText('40')).toBeInTheDocument()
+    // An empty value is still listed: the file has the column.
+    expect(card.getByText('closed_on')).toBeInTheDocument()
+    // The file's values, not the copy the map keeps.
+    expect(card.queryByText('map copy')).not.toBeInTheDocument()
+  })
+
+  it('closes from its button', async () => {
+    const user = userEvent.setup()
+    await drawRoads(user)
+    await user.click(screen.getByRole('button', { name: 'drawn feature' }))
+    await screen.findByRole('dialog', { name: 'Feature of roads' })
+
+    await user.click(screen.getByRole('button', { name: 'Close feature' }))
+
+    expect(screen.queryByRole('dialog', { name: 'Feature of roads' })).not.toBeInTheDocument()
+  })
+
+  it('closes when the next click lands on no feature', async () => {
+    const user = userEvent.setup()
+    await drawRoads(user)
+    await user.click(screen.getByRole('button', { name: 'drawn feature' }))
+    await screen.findByRole('dialog', { name: 'Feature of roads' })
+
+    await user.click(screen.getByRole('button', { name: 'map surface' }))
+
+    expect(screen.queryByRole('dialog', { name: 'Feature of roads' })).not.toBeInTheDocument()
+  })
+
+  it('goes away when its layer is hidden', async () => {
+    const user = userEvent.setup()
+    await drawRoads(user)
+    await user.click(screen.getByRole('button', { name: 'drawn feature' }))
+    await screen.findByRole('dialog', { name: 'Feature of roads' })
+
+    await user.click(screen.getByRole('checkbox', { name: 'Show roads' }))
+
+    expect(screen.queryByRole('dialog', { name: 'Feature of roads' })).not.toBeInTheDocument()
+  })
+
+  it('works in navigate mode, where a click does nothing else', async () => {
+    const user = userEvent.setup()
+    await drawRoads(user)
+    await user.click(screen.getByRole('radio', { name: /navigate/i }))
+
+    await user.click(screen.getByRole('button', { name: 'drawn feature' }))
+
+    expect(await screen.findByRole('dialog', { name: 'Feature of roads' })).toBeInTheDocument()
+  })
+
+  describe('"Tell me more" (docs/adr/043)', () => {
+    /** What `newSessionId` makes when the random bytes are all zero. */
+    const SESSION = '00000000-0000-4000-8000-000000000000'
+    const TURN = `POST ${getChatTurnCreateUrl(SESSION)}`
+    const chat = (stream: string[]): Record<string, Route> => ({
+      [`GET ${getChatSessionListUrl()}`]: { status: 200, body: { results: [] } },
+      [TURN]: { status: 200, stream },
+    })
+    const done = `event: done\ndata: ${JSON.stringify({
+      event: 'done',
+      text: 'It is a clinic with 40 beds.',
+      references: [],
+    })}\n\n`
+
+    beforeEach(() => {
+      vi.spyOn(crypto, 'getRandomValues').mockImplementation((array) => array)
+    })
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    it('opens Ask and asks about the feature, sending its attributes', async () => {
+      const user = userEvent.setup()
+      const { fetchMock } = await drawRoads(user, chat([done]))
+      await user.click(screen.getByRole('button', { name: 'drawn feature' }))
+      const card = within(await screen.findByRole('dialog', { name: 'Feature of roads' }))
+
+      await user.click(card.getByRole('button', { name: 'Tell me more' }))
+
+      const panel = within(await screen.findByRole('complementary', { name: 'Ask' }))
+      expect(await panel.findByText(/It is a clinic with 40 beds\./)).toBeInTheDocument()
+      expect(panel.getAllByText('Tell me more about this feature.').length).toBeGreaterThan(0)
+      expect(panel.getByText(/· 1 feature clicked$/)).toBeInTheDocument()
+
+      const call = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/turns'))!
+      const body = JSON.parse((call[1] as RequestInit).body as string)
+      expect(body.prompt).toBe('Tell me more about this feature.')
+      // The file's values, with the empty one left out.
+      expect(body.context.feature).toEqual({
+        asset_id: ASSET_ID,
+        properties: { name: 'Zahle clinic', beds: 40 },
+      })
+    })
+
+    it('stops sending the feature once its card is closed', async () => {
+      const user = userEvent.setup()
+      const { fetchMock } = await drawRoads(user, chat([done]))
+      await user.click(screen.getByRole('button', { name: 'drawn feature' }))
+      await screen.findByRole('dialog', { name: 'Feature of roads' })
+      await user.click(screen.getByRole('button', { name: 'Close feature' }))
+
+      await user.click(screen.getByRole('button', { name: /^Open Ask/ }))
+      const panel = within(await screen.findByRole('complementary', { name: 'Ask' }))
+      expect(panel.queryByText(/1 feature clicked/)).not.toBeInTheDocument()
+      await user.type(panel.getByLabelText('Question'), 'What is here?{Enter}')
+      await panel.findByText(/It is a clinic with 40 beds\./)
+
+      const call = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/turns'))!
+      const body = JSON.parse((call[1] as RequestInit).body as string)
+      expect(body.context.feature).toBeUndefined()
+    })
+  })
+})
+
 describe('managing drawn layers', () => {
   it('hides and shows a layer without fetching again', async () => {
     const { calls } = mockFetch({
@@ -483,9 +663,48 @@ describe('managing drawn layers', () => {
     await waitFor(() => {
       const layer = document.querySelector(`[data-layer="asset-${ASSET_ID}-fill"]`)
       expect(layer?.getAttribute('data-visibility')).toBe('none')
+      // Hidden means its dots too.
+      const dots = document.querySelector(`[data-layer="asset-${ASSET_ID}-markers"]`)
+      expect(dots?.getAttribute('data-visibility')).toBe('none')
+      const clusters = document.querySelector(`[data-layer="asset-${ASSET_ID}-clusters"]`)
+      expect(clusters?.getAttribute('data-visibility')).toBe('none')
     })
     // Visibility is a paint concern, not a data one.
     expect(calls.filter((call) => call === DATA_URL).length).toBe(fetchesAfterDraw)
+  })
+
+  it('turns the bubbles off and on with the Bubble view button, and remembers it', async () => {
+    window.localStorage.removeItem('map.bubbles')
+    mockFetch({
+      ...session(),
+      ...pane(POINT),
+      [DATA_URL]: { status: 200, body: data() },
+    })
+    const user = userEvent.setup()
+    renderApp('/map')
+    await clickMap(user)
+    await user.click(screen.getByRole('button', { name: /^Draw roads$/ }))
+    const button = screen.getByRole('button', { name: /bubble view on/i })
+    expect(button).toHaveAttribute('aria-pressed', 'true')
+
+    await user.click(button)
+
+    await waitFor(() => {
+      const clusters = document.querySelector(`[data-layer="asset-${ASSET_ID}-clusters"]`)
+      expect(clusters?.getAttribute('data-visibility')).toBe('none')
+    })
+    const dots = document.querySelector(`[data-layer="asset-${ASSET_ID}-markers"]`)
+    expect(dots?.getAttribute('data-visibility')).toBe('none')
+    // The shapes themselves stay.
+    const fill = document.querySelector(`[data-layer="asset-${ASSET_ID}-fill"]`)
+    expect(fill?.getAttribute('data-visibility')).toBe('visible')
+    expect(window.localStorage.getItem('map.bubbles')).toBe('off')
+
+    await user.click(screen.getByRole('button', { name: /bubble view off/i }))
+    await waitFor(() => {
+      const clusters = document.querySelector(`[data-layer="asset-${ASSET_ID}-clusters"]`)
+      expect(clusters?.getAttribute('data-visibility')).toBe('visible')
+    })
   })
 
   it('removes one layer and clears them all', async () => {

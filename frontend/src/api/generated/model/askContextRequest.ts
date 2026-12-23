@@ -5,6 +5,7 @@
  * Internal API for the Geo Portal SPA. Read-only over the knowledge base.
  * OpenAPI spec version: 0.1.0
  */
+import type { AskFeatureRequest } from './askFeatureRequest';
 
 /**
  * The map's state when the question was asked, as data rather than prose.
@@ -33,4 +34,6 @@ export interface AskContextRequest {
   area?: string;
   /** The asset selected in the map's panel. */
   asset_id?: string;
+  /** A feature the user clicked on a drawn layer. */
+  feature?: AskFeatureRequest;
 }

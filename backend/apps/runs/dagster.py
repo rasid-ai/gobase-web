@@ -3,7 +3,8 @@
 Everything above this speaks in portal terms: ISO timestamps, a named trigger,
 a duration in seconds. The schema this maps onto, and the quirks it works
 around, are in context/integrations/dagster.md; docs/adr/004 explains why the
-GraphQL API is the only way in and why `launchRun` is the only write.
+GraphQL API is the only way in. The portal makes two writes: `launchRun`, and
+`terminateRun` to stop a run (docs/adr/041).
 
 Plain HTTP rather than the `dagster-graphql` package: that package has no
 public method for an arbitrary query like `runsOrError`, so using it would mean
@@ -122,6 +123,22 @@ mutation Launch($executionParams: ExecutionParams!) {
     ... on PresetNotFoundError { message }
     ... on ConflictingExecutionParamsError { message }
     ... on NoModeProvidedError { message }
+    ... on PythonError { message }
+  }
+}
+"""
+
+# SAFE_TERMINATE asks the run to stop and lets it clean up; the run goes to
+# CANCELING, then CANCELED. The other policy only marks the run canceled and
+# can leave its process running, so the portal never sends it (docs/adr/041).
+_TERMINATE_RUN = """
+mutation Terminate($runId: String!) {
+  terminateRun(runId: $runId, terminatePolicy: SAFE_TERMINATE) {
+    __typename
+    ... on TerminateRunSuccess { run { runId status } }
+    ... on TerminateRunFailure { message }
+    ... on RunNotFoundError { message }
+    ... on UnauthorizedError { message }
     ... on PythonError { message }
   }
 }
@@ -280,17 +297,42 @@ def get_run(run_id: str) -> dict | None:
     return detail
 
 
-def get_run_logs(run_id: str, cursor=None, limit=200) -> dict | None:
-    """A page of the event log, or None if there is no such run."""
-    data = _post(_GET_LOGS, {"runId": run_id, "afterCursor": cursor, "limit": limit})
-    page = _branch(data, "logsForRun", "EventConnection")
-    if page is None:
-        return None
-    return {
-        "events": [_event(event) for event in page["events"]],
-        "next_cursor": page["cursor"],
-        "has_more": page["hasMore"],
-    }
+#: With a step filter, how many raw pages one request may read to find its lines.
+_STEP_SCAN_PAGES = 20
+_STEP_SCAN_PAGE = 1000
+
+
+def get_run_logs(run_id: str, cursor=None, limit=200, step=None) -> dict | None:
+    """A page of the event log, or None if there is no such run.
+
+    Dagster cannot filter its log by step, so with `step` the raw log is read
+    forward, up to _STEP_SCAN_PAGES pages, until `limit` lines of that step are
+    found. The cursor returned is after the last raw page read, so the next
+    request carries on from there and no line is read twice.
+    """
+    if not step:
+        data = _post(_GET_LOGS, {"runId": run_id, "afterCursor": cursor, "limit": limit})
+        page = _branch(data, "logsForRun", "EventConnection")
+        if page is None:
+            return None
+        return {
+            "events": [_event(event) for event in page["events"]],
+            "next_cursor": page["cursor"],
+            "has_more": page["hasMore"],
+        }
+
+    events: list[dict] = []
+    has_more = True
+    for _ in range(_STEP_SCAN_PAGES):
+        data = _post(_GET_LOGS, {"runId": run_id, "afterCursor": cursor, "limit": _STEP_SCAN_PAGE})
+        page = _branch(data, "logsForRun", "EventConnection")
+        if page is None:
+            return None
+        events += [_event(e) for e in page["events"] if e.get("stepKey") == step]
+        cursor, has_more = page["cursor"], page["hasMore"]
+        if not has_more or len(events) >= limit:
+            break
+    return {"events": events, "next_cursor": cursor, "has_more": has_more}
 
 
 def _first_failure(run_id: str) -> str | None:
@@ -319,7 +361,7 @@ def _first_failure(run_id: str) -> str | None:
 
 
 def launch_run(job_name: str) -> dict:
-    """Start one run of `job_name`. The only write the portal ever makes."""
+    """Start one run of `job_name`."""
     data = _post(
         _LAUNCH_RUN,
         {
@@ -334,3 +376,17 @@ def launch_run(job_name: str) -> dict:
     )
     launched = _branch(data, "launchRun", "LaunchRunSuccess")
     return {"id": launched["run"]["runId"], "status": launched["run"]["status"]}
+
+
+def terminate_run(run_id: str) -> dict | None:
+    """Ask Dagster to stop one run. None if there is no such run.
+
+    The answer comes back as soon as Dagster has passed the request on: the
+    run is then CANCELING, and CANCELED once its process has ended. A run
+    Dagster cannot stop (it has already finished, say) is a DagsterError.
+    """
+    data = _post(_TERMINATE_RUN, {"runId": run_id})
+    stopped = _branch(data, "terminateRun", "TerminateRunSuccess")
+    if stopped is None:
+        return None
+    return {"id": stopped["run"]["runId"], "status": stopped["run"]["status"]}

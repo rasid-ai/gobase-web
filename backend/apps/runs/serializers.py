@@ -104,3 +104,58 @@ class LaunchedRunSerializer(serializers.Serializer):
 
     id = serializers.CharField(read_only=True)
     status = serializers.CharField(read_only=True)
+
+
+class StoppedRunSerializer(serializers.Serializer):
+    """A run Dagster was asked to stop."""
+
+    id = serializers.CharField(read_only=True)
+    status = serializers.CharField(
+        read_only=True,
+        help_text="Dagster's status right after the request, usually CANCELING.",
+    )
+
+
+class StepCountsSerializer(serializers.Serializer):
+    made = serializers.IntegerField(read_only=True)
+    moved = serializers.IntegerField(read_only=True)
+    unchanged = serializers.IntegerField(read_only=True)
+    failed = serializers.IntegerField(read_only=True)
+
+
+class StepProgressSerializer(serializers.Serializer):
+    """One step: its Dagster status, and the file counts a silver step reports
+    (null for steps that report none, like the catalog steps)."""
+
+    step_key = serializers.CharField(read_only=True)
+    status = serializers.CharField(read_only=True, allow_null=True)
+    started_at = serializers.DateTimeField(read_only=True, allow_null=True)
+    duration_seconds = serializers.FloatField(read_only=True, allow_null=True)
+    total = serializers.IntegerField(read_only=True, allow_null=True)
+    done = serializers.IntegerField(read_only=True, allow_null=True)
+    left = serializers.IntegerField(read_only=True, allow_null=True)
+    counts = StepCountsSerializer(read_only=True, allow_null=True)
+    seconds_per_file = serializers.FloatField(read_only=True, allow_null=True)
+    seconds_left = serializers.FloatField(read_only=True, allow_null=True)
+    finish_at = serializers.DateTimeField(
+        read_only=True, allow_null=True, help_text="When the step should end, at its current speed."
+    )
+    updated_at = serializers.DateTimeField(read_only=True, allow_null=True)
+
+
+class FilesProgressSerializer(serializers.Serializer):
+    total = serializers.IntegerField(read_only=True)
+    done = serializers.IntegerField(read_only=True)
+
+
+class RunProgressSerializer(serializers.Serializer):
+    """How far a run is: per step, and in files across the silver steps."""
+
+    run_status = serializers.CharField(read_only=True)
+    live = serializers.BooleanField(
+        read_only=True, help_text="True while the run has not finished: ask again in a few seconds."
+    )
+    steps = StepProgressSerializer(many=True, read_only=True)
+    steps_done = serializers.IntegerField(read_only=True)
+    steps_started = serializers.IntegerField(read_only=True)
+    files = FilesProgressSerializer(read_only=True)
